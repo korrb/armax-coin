@@ -43,7 +43,8 @@ fun Root() {
         }
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (page != "home") IconButton({ page = "home" }) { Icon(Icons.Default.ArrowBack, null) }
-            Text("ARMAXCOIN", Modifier.weight(1f), fontWeight = FontWeight.Black, fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_fg), null, Modifier.size(36.dp))
+            Text("SlopArmax", Modifier.weight(1f), fontWeight = FontWeight.Black, fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
             IconButton({ page = "settings" }) { Icon(Icons.Default.Settings, null) }
         }
         key(page) {

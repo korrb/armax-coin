@@ -150,7 +150,7 @@ fun rememberAuth(): (() -> Unit) -> Unit {
     return { ok ->
         @Suppress("DEPRECATION")
         val intent = ctx.getSystemService(KeyguardManager::class.java)
-            .createConfirmDeviceCredentialIntent("Armax Miner", t("Konfirmasi identitas", "Confirm identity"))
+            .createConfirmDeviceCredentialIntent("SlopArmax", t("Konfirmasi identitas", "Confirm identity"))
         if (intent == null) {
             Toast.makeText(ctx, t("Pasang kunci layar (PIN/pola) di HP dulu", "Set a screen lock (PIN/pattern) first"), Toast.LENGTH_LONG).show()
         } else {
@@ -217,7 +217,7 @@ fun Onboarding(done: () -> Unit) {
     ) {
         Spacer(Modifier.height(48.dp))
         Mark(96)
-        Text("Armax Miner", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
+        Text("SlopArmax", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
         Text(
             t("Node dan miner testnet di HP kamu. Koin tARMX tidak punya nilai uang.", "Testnet node and miner on your phone. tARMX has no monetary value."),
             textAlign = TextAlign.Center,

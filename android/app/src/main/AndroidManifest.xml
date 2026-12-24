@@ -12,8 +12,8 @@
     <application
         android:allowBackup="false"
         android:extractNativeLibs="true"
-        android:icon="@drawable/ic_app"
-        android:label="Armax Miner"
+        android:icon="@drawable/ic_launcher_app"
+        android:label="SlopArmax"
         android:networkSecurityConfig="@xml/net"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity

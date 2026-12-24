@@ -100,7 +100,7 @@ private val words = mapOf(
     "Confirm identity" to Pair("Confirma tu identidad", "Подтвердите личность"),
     "Set a screen lock (PIN/pattern) first" to Pair("Configura primero un bloqueo de pantalla", "Сначала настройте блокировку экрана"),
     "Can't open. The screen lock may have changed." to Pair("No se puede abrir. Quizá cambió el bloqueo de pantalla.", "Не удаётся открыть. Возможно, изменилась блокировка экрана."),
-    "Armax Miner is running" to Pair("Armax Miner en ejecución", "Armax Miner работает"),
+    "SlopArmax is running" to Pair("SlopArmax en ejecución", "SlopArmax работает"),
     "Stopped" to Pair("Detenido", "Остановлен"),
     "Starting node" to Pair("Iniciando nodo", "Запуск узла"),
     "Finding peers" to Pair("Buscando pares", "Поиск пиров"),
