@@ -9,12 +9,11 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
@@ -27,6 +26,7 @@ jobs:
           go build -trimpath -ldflags="-s -w" -o "$OUT/libarmcoind.so" .
           go build -trimpath -ldflags="-s -w" -o "$OUT/libarmminer.so" ./miner
           go build -trimpath -ldflags="-s -w" -o "$OUT/libarmwallet.so" ./cli/armwallet
+          go build -trimpath -ldflags="-s -w" -o "$OUT/libarmsend.so" ./cli/armsend
       - name: Build APK
         working-directory: android
         env:
@@ -38,7 +38,7 @@ jobs:
             export KEYSTORE_FILE="$RUNNER_TEMP/armax.p12"
           fi
           bash gradlew assembleRelease --no-daemon
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v4
         with:
           name: armax-apk
           path: android/app/build/outputs/apk/release/*.apk

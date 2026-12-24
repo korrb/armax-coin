@@ -19,6 +19,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Status yang dibaca UI dan ditulis service. */
 object Live {
+    var stats by mutableStateOf<org.json.JSONObject?>(null)
+    @Volatile var rpc = ""
     var running by mutableStateOf(false)
     var status by mutableStateOf("Berhenti")
     var hashrate by mutableStateOf("-")

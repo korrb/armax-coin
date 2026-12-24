@@ -140,7 +140,7 @@ private fun applySecureFlag(a: Activity) {
 
 /** Minta PIN/sidik jari HP sebelum menjalankan aksi sensitif. */
 @Composable
-private fun rememberAuth(): (() -> Unit) -> Unit {
+fun rememberAuth(): (() -> Unit) -> Unit {
     val ctx = LocalContext.current
     var action by remember { mutableStateOf<(() -> Unit)?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -170,9 +170,9 @@ private fun LockScreen(unlock: () -> Unit) {
     ) {
         Mark(88)
         Spacer(Modifier.height(24.dp))
-        Text("Terkunci", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(t("Terkunci", "Locked"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(24.dp))
-        Button(onClick = { auth(unlock) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Buka") }
+        Button(onClick = { auth(unlock) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(t("Buka", "Unlock")) }
     }
 }
 
@@ -198,10 +198,11 @@ private fun Root() {
         return
     }
     val tabs = listOf(
-        "Beranda" to R.drawable.ic_home,
-        "Jaringan" to R.drawable.ic_net,
-        "Dompet" to R.drawable.ic_wallet,
-        "Setelan" to R.drawable.ic_set,
+        t("Beranda", "Home") to R.drawable.ic_home,
+        t("Jaringan", "Network") to R.drawable.ic_net,
+        t("Dompet", "Wallet") to R.drawable.ic_wallet,
+        "Logs" to R.drawable.ic_net,
+        t("Profil", "Profile") to R.drawable.ic_set,
     )
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         Column(
@@ -215,7 +216,11 @@ private fun Root() {
                     address = null
                     tab = 0
                 }
-                else -> Settings()
+                3 -> Logs()
+                else -> {
+                    Profile()
+                    Settings()
+                }
             }
         }
         NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
@@ -263,7 +268,7 @@ private fun Onboarding(done: () -> Unit) {
         Mark(96)
         Text("Armax Miner", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
         Text(
-            "Node dan miner testnet di HP kamu. Koin tARMX tidak punya nilai uang.",
+            t("Node dan miner testnet di HP kamu. Koin tARMX tidak punya nilai uang.", "Testnet node and miner on your phone. tARMX has no monetary value."),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -273,23 +278,23 @@ private fun Onboarding(done: () -> Unit) {
                 phrase,
                 { phrase = it },
                 Modifier.fillMaxWidth(),
-                label = { Text("Seed phrase 24 kata") },
+                label = { Text(t("Seed phrase 24 kata", "24-word seed phrase")) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
                 minLines = 3,
             )
             Button(onClick = { run(phrase) }, enabled = !busy && phrase.isNotBlank(), modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Text(if (busy) "Tunggu..." else "Pulihkan")
+                Text(if (busy) t("Tunggu...", "Wait...") else t("Pulihkan", "Restore"))
             }
             TextButton(onClick = {
                 restoring = false
                 phrase = ""
-            }) { Text("Kembali") }
+            }) { Text(t("Kembali", "Back")) }
         } else {
             Button(onClick = { run(null) }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Text(if (busy) "Tunggu..." else "Buat dompet baru")
+                Text(if (busy) t("Tunggu...", "Wait...") else t("Buat dompet baru", "Create new wallet"))
             }
             OutlinedButton(onClick = { restoring = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Text("Pulihkan dompet")
+                Text(t("Pulihkan dompet", "Restore wallet"))
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -297,7 +302,7 @@ private fun Onboarding(done: () -> Unit) {
 }
 
 @Composable
-private fun Panel(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Panel(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
@@ -313,7 +318,7 @@ private fun Panel(title: String? = null, content: @Composable ColumnScope.() -> 
 }
 
 @Composable
-private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
+fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MidNumberStyle)
@@ -325,13 +330,13 @@ private fun Home() {
     BalanceHero()
     Orb()
     Panel("Mining") {
-        Text(Live.status, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        Text(status(Live.status), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         Sparkline(Live.history, MaterialTheme.colorScheme.primary, Modifier.fillMaxWidth().height(56.dp))
         TempBar(Live.temp)
         Row(Modifier.fillMaxWidth()) {
-            Stat("Suhu", Live.temp?.let { "%.1f °C".format(it) } ?: "-", Modifier.weight(1f))
+            Stat(t("Suhu", "Temp"), Live.temp?.let { "%.1f °C".format(it) } ?: "-", Modifier.weight(1f))
             Stat("Thread", Live.threads.toString(), Modifier.weight(1f))
-            Stat("Blok", Live.blocks.toString(), Modifier.weight(1f))
+            Stat(t("Blok", "Blocks"), Live.blocks.toString(), Modifier.weight(1f))
         }
     }
     Threads()
@@ -349,16 +354,16 @@ private fun BalanceHero() {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Saldo testnet", color = Color.White, modifier = Modifier.weight(1f))
+            Text(t("Saldo testnet", "Testnet balance"), color = Color.White, modifier = Modifier.weight(1f))
             TextButton(onClick = {
                 hidden = !hidden
                 prefs(ctx).edit().putBoolean("hideBalance", hidden).apply()
-            }) { Text(if (hidden) "Tampilkan" else "Sembunyikan", color = Color.White) }
+            }) { Text(if (hidden) t("Tampilkan", "Show") else t("Sembunyikan", "Hide"), color = Color.White) }
         }
         val total = if (hidden) "••••••" else Live.balance ?: "—"
         Text("$total tARMX", style = BigNumberStyle.copy(fontSize = if (total.length > 12) 22.sp else 32.sp), color = Color.White)
         Text(
-            "Belum matang: ${if (hidden) "••••" else Live.immature ?: "—"}",
+            "${t("Belum matang", "Immature")}: ${if (hidden) "••••" else Live.immature ?: "—"}",
             style = MaterialTheme.typography.bodySmall,
             color = Color.White,
         )
@@ -402,7 +407,7 @@ private fun Orb() {
                 Text(if (running) parts[0] else "▶", style = BigNumberStyle.copy(fontSize = 44.sp), color = accent)
                 if (running && parts.size > 1) Text(parts[1], color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    if (running) "Ketuk untuk berhenti" else "Ketuk untuk mulai",
+                    if (running) t("Ketuk untuk berhenti", "Tap to stop") else t("Ketuk untuk mulai", "Tap to start"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -479,7 +484,7 @@ private fun Threads() {
         chosen = n
         prefs(ctx).edit().putInt("threads", n).apply()
     }
-    Panel("Thread CPU") {
+    Panel(t("Thread CPU", "CPU threads")) {
         (1..cores).chunked(4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { n ->
@@ -497,13 +502,13 @@ private fun Threads() {
     pending?.let { n ->
         AlertDialog(
             onDismissRequest = { pending = null },
-            title = { Text("Lebih dari 4 thread") },
+            title = { Text(t("Lebih dari 4 thread", "More than 4 threads")) },
             text = {
                 Column {
-                    Text("HP bisa sangat panas, lag, dan baterai cepat habis. Jangan dipakai sambil dicas.")
+                    Text(t("HP bisa sangat panas, lag, dan baterai cepat habis. Jangan dipakai sambil dicas.", "Phone may get very hot, lag, and drain fast. Don't use while charging."))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(never, { never = it })
-                        Text("Jangan tampilkan lagi")
+                        Text(t("Jangan tampilkan lagi", "Don't show again"))
                     }
                 }
             },
@@ -512,18 +517,18 @@ private fun Threads() {
                     if (never) prefs(ctx).edit().putBoolean("hideHeat", true).apply()
                     choose(n)
                     pending = null
-                }) { Text("Lanjut") }
+                }) { Text(t("Lanjut", "Continue")) }
             },
-            dismissButton = { TextButton(onClick = { pending = null }) { Text("Batal") } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text(t("Batal", "Cancel")) } },
         )
     }
 }
 
 @Composable
 private fun Network() {
-    Panel("Jaringan") {
+    Panel(t("Jaringan", "Network")) {
         Row(Modifier.fillMaxWidth()) {
-            Stat("Blok", Live.height.toString(), Modifier.weight(1f))
+            Stat(t("Blok", "Blocks"), Live.height.toString(), Modifier.weight(1f))
             Stat("Target", maxOf(Live.bestHeight, Live.height).toString(), Modifier.weight(1f))
             Stat("Peer", Live.peers.toString(), Modifier.weight(1f))
         }
@@ -533,16 +538,9 @@ private fun Network() {
             modifier = Modifier.fillMaxWidth(),
             trackColor = MaterialTheme.colorScheme.surfaceVariant,
         )
-        Text(if (Live.synced) "Tersinkron" else "Belum tersinkron", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (Live.synced) t("Tersinkron", "Synced") else t("Belum tersinkron", "Not synced"), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Panel("Log") {
-        Text(
-            Live.log.takeLast(40).joinToString("\n").ifEmpty { "Belum ada log" },
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            lineHeight = 14.sp,
-        )
-    }
+    NetworkInfo()
 }
 
 @Composable
@@ -551,7 +549,8 @@ private fun WalletTab(address: String, removed: () -> Unit) {
     val auth = rememberAuth()
     var phrase by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
-    Panel("Alamat penerima") {
+    Panel(t("Alamat penerima", "Receive")) {
+        Receive(address)
         Text(address, fontFamily = FontFamily.Monospace)
         Button(
             onClick = {
@@ -559,10 +558,11 @@ private fun WalletTab(address: String, removed: () -> Unit) {
                     .setPrimaryClip(ClipData.newPlainText("alamat", address))
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Salin alamat") }
+        ) { Text(t("Salin alamat", "Copy address")) }
     }
-    Panel("Cadangan") {
-        Text("Siapa pun yang melihat seed phrase bisa mengambil dompetmu.", style = MaterialTheme.typography.bodySmall)
+    Send()
+    Panel(t("Cadangan", "Backup")) {
+        Text(t("Siapa pun yang melihat seed phrase bisa mengambil dompetmu.", "Anyone who sees your seed phrase can take your wallet."), style = MaterialTheme.typography.bodySmall)
         OutlinedButton(
             onClick = {
                 auth {
@@ -573,10 +573,10 @@ private fun WalletTab(address: String, removed: () -> Unit) {
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Lihat seed phrase") }
+        ) { Text(t("Lihat seed phrase", "Show seed phrase")) }
     }
     TextButton(onClick = { confirm = true }, enabled = !Live.running, modifier = Modifier.fillMaxWidth()) {
-        Text(if (Live.running) "Berhentikan mining untuk keluar" else "Keluar dari dompet")
+        Text(if (Live.running) t("Berhentikan mining untuk keluar", "Stop mining to remove") else t("Keluar dari dompet", "Remove wallet"))
     }
     phrase?.let { words ->
         LaunchedEffect(words) {
@@ -598,14 +598,14 @@ private fun WalletTab(address: String, removed: () -> Unit) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { phrase = null }) { Text("Tutup") } },
+            confirmButton = { TextButton(onClick = { phrase = null }) { Text(t("Tutup", "Close")) } },
         )
     }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Hapus dompet dari HP?") },
-            text = { Text("Tanpa catatan seed phrase, dompet ini tidak bisa dipulihkan.") },
+            title = { Text(t("Hapus dompet dari HP?", "Delete wallet from phone?")) },
+            text = { Text(t("Tanpa catatan seed phrase, dompet ini tidak bisa dipulihkan.", "Without the seed phrase this wallet cannot be recovered.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
@@ -613,9 +613,9 @@ private fun WalletTab(address: String, removed: () -> Unit) {
                         Wallet.remove(ctx)
                         removed()
                     }
-                }) { Text("Hapus") }
+                }) { Text(t("Hapus", "Delete")) }
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Batal") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(t("Batal", "Cancel")) } },
         )
     }
 }
@@ -635,9 +635,9 @@ private fun Settings() {
     val auth = rememberAuth()
     var lock by remember { mutableStateOf(prefs(ctx).getBoolean("lock", true)) }
     var noShot by remember { mutableStateOf(prefs(ctx).getBoolean("noShot", true)) }
-    Panel("Tema") {
+    Panel(t("Tema", "Theme")) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Sistem", "Gelap", "Terang", "AMOLED").forEachIndexed { i, name ->
+            listOf(t("Sistem", "System"), t("Gelap", "Dark"), t("Terang", "Light"), "AMOLED").forEachIndexed { i, name ->
                 Tile(name, Look.theme == i, Modifier.weight(1f)) { Look.setTheme(ctx, i) }
             }
         }
@@ -654,7 +654,7 @@ private fun Settings() {
             }
         }
     }
-    Panel("Keamanan") {
+    Panel(t("Keamanan", "Security")) {
         // mematikan perlindungan harus dengan PIN; menyalakan tidak
         fun set(key: String, value: Boolean, after: () -> Unit) {
             val save = {
@@ -663,15 +663,15 @@ private fun Settings() {
             }
             if (value) save() else auth(save)
         }
-        SwitchRow("Kunci app", lock) { v -> set("lock", v) { lock = v } }
-        SwitchRow("Blokir screenshot", noShot) { v ->
+        SwitchRow(t("Kunci app", "App lock"), lock) { v -> set("lock", v) { lock = v } }
+        SwitchRow(t("Blokir screenshot", "Block screenshots"), noShot) { v ->
             set("noShot", v) {
                 noShot = v
                 applySecureFlag(ctx as Activity)
             }
         }
         if (!isSecure(ctx)) {
-            Text("HP belum punya kunci layar, jadi kunci app tidak aktif.", color = MaterialTheme.colorScheme.error)
+            Text(t("HP belum punya kunci layar, jadi kunci app tidak aktif.", "No screen lock set, so app lock is inactive."), color = MaterialTheme.colorScheme.error)
         }
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 /** Pasangan warna (terang untuk mode gelap, pekat untuk mode terang dan kartu saldo). */
@@ -38,7 +39,24 @@ object Look {
     var accent by mutableStateOf(0)
         private set
 
+    var lang by mutableStateOf(0)
+        private set
+    var dynamic by mutableStateOf(true)
+        private set
+
+    fun setLang(c: Context, v: Int) {
+        lang = v
+        prefs(c).edit().putInt("lang", v).apply()
+    }
+
+    fun setDynamic(c: Context, v: Boolean) {
+        dynamic = v
+        prefs(c).edit().putBoolean("dynamic", v).apply()
+    }
+
     fun load(c: Context) {
+        lang = prefs(c).getInt("lang", 0)
+        dynamic = prefs(c).getBoolean("dynamic", true)
         theme = prefs(c).getInt("theme", 1)
         accent = prefs(c).getInt("accent", 0).coerceIn(Accents.indices)
     }
@@ -96,7 +114,11 @@ fun ArmaxTheme(content: @Composable () -> Unit) {
             error = Color(0xFFBE123C),
         )
     }
-    val colors = if (Look.theme == 3) base.copy(background = Color.Black, surface = Color(0xFF0D0D0F)) else base
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val you = if (Look.dynamic && android.os.Build.VERSION.SDK_INT >= 31) {
+        if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx) else androidx.compose.material3.dynamicLightColorScheme(ctx)
+    } else base
+    val colors = if (Look.theme == 3) you.copy(background = Color.Black, surface = Color(0xFF0D0D0F)) else you
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -106,5 +128,6 @@ fun ArmaxTheme(content: @Composable () -> Unit) {
         bars.isAppearanceLightStatusBars = !dark
         bars.isAppearanceLightNavigationBars = !dark
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    val r = { n: Int -> androidx.compose.foundation.shape.RoundedCornerShape(n.dp) }
+    MaterialTheme(colorScheme = colors, shapes = androidx.compose.material3.Shapes(r(8), r(12), r(20), r(28), r(36)), content = content)
 }

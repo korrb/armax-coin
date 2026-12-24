@@ -133,6 +133,7 @@ class MinerService : Service() {
             // port RPC acak; RPC dan P2P masuk hanya mendengarkan di HP sendiri
             val port = ServerSocket(0).use { it.localPort }.toString()
             rpc = "http://127.0.0.1:$port"
+            Live.rpc = rpc
             node = Bin.builder(
                 this, "armcoind",
                 listOf(
@@ -149,6 +150,7 @@ class MinerService : Service() {
                 }
                 val stats = get("/stats")
                 if (stats != null) {
+                    Live.stats = stats
                     Live.height = stats.optLong("height")
                     Live.bestHeight = stats.optLong("best_peer_height")
                     Live.peers = stats.optInt("peers_active")
