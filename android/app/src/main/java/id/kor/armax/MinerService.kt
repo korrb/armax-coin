@@ -1,0 +1,220 @@
+package id.kor.armax
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.BatteryManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
+
+private const val RPC = "http://127.0.0.1:19333"
+private const val PAUSE_AT = 45f
+private const val RESUME_AT = 43f
+private const val ONE_THREAD_AT = 42f
+private const val FULL_AT = 40f
+private const val LOW_BATTERY = 15
+
+class MinerService : Service() {
+    @Volatile private var wanted = false
+    private var worker: Thread? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null || intent.action == "stop") {
+            wanted = false
+            worker?.interrupt()
+            if (worker?.isAlive != true) stopSelf()
+            return START_NOT_STICKY
+        }
+        foreground()
+        if (!wanted) {
+            val previous = worker
+            wanted = true
+            Live.running = true
+            worker = thread(name = "armax") {
+                runCatching { previous?.join() }
+                Thread.interrupted()
+                loop()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        wanted = false
+        worker?.interrupt()
+        super.onDestroy()
+    }
+
+    private fun foreground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("mine", "Mining", NotificationManager.IMPORTANCE_LOW))
+        val n = Notification.Builder(this, "mine")
+            .setSmallIcon(R.drawable.ic_app)
+            .setContentTitle("Armax Miner berjalan")
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1, n)
+        }
+    }
+
+    private fun pipe(p: Process, miner: Boolean) = thread {
+        val rate = Regex("\\| (\\d+) threads \\| ([\\d.]+ [kM]?H/s)")
+        runCatching {
+            p.inputStream.bufferedReader().forEachLine { line ->
+                Live.addLog(line)
+                if (miner) {
+                    rate.find(line)?.let { Live.hashrate = it.groupValues[2] }
+                    if ("[OK ACCEPTED]" in line) {
+                        Live.blocks = prefs(this).getInt("blocks", 0) + 1
+                        prefs(this).edit().putInt("blocks", Live.blocks).apply()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun get(path: String): JSONObject? = runCatching {
+        val c = URL(RPC + path).openConnection() as HttpURLConnection
+        c.connectTimeout = 1500
+        c.readTimeout = 2500
+        try {
+            JSONObject(c.inputStream.bufferedReader().readText())
+        } finally {
+            c.disconnect()
+        }
+    }.getOrNull()
+
+    private fun loop() {
+        val wake = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "armax:mine")
+        wake.acquire()
+        var node: Process? = null
+        var miner: Process? = null
+        var minerThreads = 0
+        var cooling = false
+        var warm = false
+        var lastChange = 0L
+        try {
+            val address = Wallet.address(this) ?: return
+            val dir = Bin.dataDir(this).absolutePath
+            Live.blocks = prefs(this).getInt("blocks", 0)
+            Live.status = "Menyalakan node"
+            node = Bin.builder(this, "armcoind", listOf("-network", "testnet", "-datadir", dir)).start()
+            pipe(node, false)
+            while (wanted) {
+                if (!node.isAlive) {
+                    Live.addLog("[app] node berhenti dengan kode ${node.exitValue()}")
+                    Live.status = "Node berhenti, lihat log"
+                    break
+                }
+                val stats = get("/stats")
+                if (stats != null) {
+                    Live.height = stats.optLong("height")
+                    Live.bestHeight = stats.optLong("best_peer_height")
+                    Live.peers = stats.optInt("peers_active")
+                    Live.synced = stats.optBoolean("synced") && Live.peers > 0
+                    get("/balance?address=$address")?.let {
+                        Live.balance = it.optString("spendable_balance")
+                        Live.immature = it.optString("immature_balance")
+                    }
+                } else {
+                    Live.synced = false
+                }
+
+                val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                val t = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                    ?.takeIf { it != Int.MIN_VALUE }?.let { it / 10f }
+                val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) ?: 100
+                val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+                Live.temp = t
+                if (t != null) {
+                    if (t >= PAUSE_AT) cooling = true else if (t <= RESUME_AT) cooling = false
+                    if (t >= ONE_THREAD_AT) warm = true else if (t <= FULL_AT) warm = false
+                }
+
+                val chosen = prefs(this).getInt("threads", 1)
+                    .coerceIn(1, Runtime.getRuntime().availableProcessors())
+                val (target, reason) = when {
+                    cooling -> 0 to "Jeda: terlalu panas"
+                    !charging && level < LOW_BATTERY -> 0 to "Jeda: baterai di bawah $LOW_BATTERY%"
+                    !Live.synced -> 0 to (if (Live.peers == 0) "Mencari peer" else "Sinkronisasi")
+                    t == null -> 1 to "Sensor suhu tidak terbaca: 1 thread"
+                    warm -> 1 to "HP hangat: 1 thread"
+                    else -> chosen to "Mining"
+                }
+                Live.status = reason
+
+                if (miner != null && !miner.isAlive) {
+                    miner = null
+                    minerThreads = 0
+                }
+                // turun langsung; naik lagi paling cepat tiap 60 detik (kecuali baru mulai)
+                val now = System.currentTimeMillis()
+                val apply = target != minerThreads &&
+                    (target < minerThreads || minerThreads == 0 || now - lastChange > 60_000)
+                if (apply) {
+                    Bin.stop(miner)
+                    miner = null
+                    if (target > 0) {
+                        miner = Bin.builder(
+                            this, "armminer",
+                            listOf(
+                                "-network", "testnet", "-miner", address, "-datadir", dir,
+                                "-threads", target.toString(), "-statsinterval", "5",
+                                "-daemon", RPC,
+                            ),
+                        ).start()
+                        pipe(miner, true)
+                    }
+                    minerThreads = target
+                    lastChange = now
+                }
+                Live.threads = minerThreads
+                if (minerThreads == 0) Live.hashrate = "-"
+                Thread.sleep(3000)
+            }
+        } catch (_: InterruptedException) {
+            // diminta berhenti
+        } catch (e: Exception) {
+            Live.addLog("[app] $e")
+            Live.status = "Error, lihat log"
+        } finally {
+            Thread.interrupted()
+            Bin.stop(miner)
+            Bin.stop(node)
+            if (wake.isHeld) wake.release()
+            Live.threads = 0
+            Live.hashrate = "-"
+            Live.synced = false
+            Live.peers = 0
+            if (!Live.status.contains("log")) Live.status = "Berhenti"
+            // start baru bisa sudah antre di belakang thread ini
+            if (worker === Thread.currentThread()) {
+                wanted = false
+                Live.running = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+    }
+
+    companion object {
+        fun start(c: Context) = c.startForegroundService(Intent(c, MinerService::class.java).setAction("start"))
+        fun stop(c: Context) = c.startService(Intent(c, MinerService::class.java).setAction("stop"))
+    }
+}

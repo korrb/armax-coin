@@ -1,0 +1,43 @@
+name: Build APK
+on:
+  push:
+    paths: ["android/**", "**.go", "go.mod", ".github/workflows/apk.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build node, miner, wallet
+        run: |
+          OUT="$PWD/android/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$OUT"
+          export CGO_ENABLED=1 GOOS=android GOARCH=arm64
+          export CC="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          go build -trimpath -ldflags="-s -w" -o "$OUT/libarmcoind.so" .
+          go build -trimpath -ldflags="-s -w" -o "$OUT/libarmminer.so" ./miner
+          go build -trimpath -ldflags="-s -w" -o "$OUT/libarmwallet.so" ./cli/armwallet
+      - name: Build APK
+        working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/armax.p12"
+            export KEYSTORE_FILE="$RUNNER_TEMP/armax.p12"
+          fi
+          bash gradlew assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: armax-apk
+          path: android/app/build/outputs/apk/release/*.apk
