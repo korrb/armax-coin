@@ -118,8 +118,10 @@ private val words = mapOf(
     "Invalid seed phrase" to Pair("Frase semilla no válida", "Неверная сид-фраза"),
     "Could not create wallet" to Pair("No se pudo crear la cartera", "Не удалось создать кошелёк"),
     "Failed" to Pair("Falló", "Сбой"),
-    "This is the on-chain balance. Unpaid pool earnings are on the pool website." to Pair("Este es el saldo en cadena. Las ganancias del pool sin pagar están en la web del pool.", "Это баланс в блокчейне. Невыплаченный доход пула смотрите на сайте пула."),
-    "Copy address & open pool site" to Pair("Copiar dirección y abrir el pool", "Скопировать адрес и открыть пул")
+    "Pool balance (unpaid)" to Pair("Saldo del pool (sin pagar)", "Баланс пула (не выплачен)"),
+    "Paid out" to Pair("Pagado", "Выплачено"),
+    "In wallet (sendable)" to Pair("En la cartera (enviable)", "В кошельке (можно отправить)"),
+    "Could not load pool data, retrying." to Pair("No se pudieron cargar los datos del pool, reintentando.", "Не удалось загрузить данные пула, повтор.")
 )
 
 fun t(id: String, en: String): String {

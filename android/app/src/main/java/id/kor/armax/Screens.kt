@@ -95,14 +95,28 @@ private fun HomePage(me: String, go: (String) -> Unit) {
     val ctx = LocalContext.current
     var hide by remember { mutableStateOf(prefs(ctx).getBoolean("hideBalance", false)) }
     val c = MaterialTheme.colorScheme
+    val isPool = prefs(ctx).getBoolean("pool", true)
+    var pool by remember(me) { mutableStateOf<org.json.JSONObject?>(null) }
+    var poolError by remember(me) { mutableStateOf(false) }
+    // saldo pool dibaca dari API pool tiap 30 detik, juga saat mining berhenti
+    LaunchedEffect(me, isPool) {
+        while (isPool) {
+            val result = fetchPool(me)
+            if (result != null) pool = result
+            poolError = result == null
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(c.primaryContainer, c.tertiaryContainer)), RoundedCornerShape(32.dp)).padding(24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(t("Saldo tersedia", "Spendable balance"), Modifier.weight(1f), color = c.onPrimaryContainer)
+            Text(if (isPool) t("Saldo pool (belum dibayar)", "Pool balance (unpaid)") else t("Saldo tersedia", "Spendable balance"), Modifier.weight(1f), color = c.onPrimaryContainer)
             IconButton({ hide = !hide; prefs(ctx).edit().putBoolean("hideBalance", hide).apply() }) {
                 Icon(if (hide) Icons.Default.VisibilityOff else Icons.Default.Visibility, null, tint = c.onPrimaryContainer)
             }
         }
-        BigBalance(if (hide) "••••••••" else (Live.balance?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).setScale(8, java.math.RoundingMode.DOWN).toPlainString(), c.onPrimaryContainer)
+        val shown = if (isPool) pool?.let { coins(it.optLong("pending_balance")) }
+            else (Live.balance?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).setScale(8, java.math.RoundingMode.DOWN).toPlainString()
+        BigBalance(if (hide) "••••••••" else shown ?: "—", c.onPrimaryContainer)
         Text("tARMX", color = c.onPrimaryContainer)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         var full by remember { mutableStateOf(false) }
@@ -115,14 +129,14 @@ private fun HomePage(me: String, go: (String) -> Unit) {
         }
         Text(if (full) t("Ketuk alamat untuk menyembunyikan", "Tap address to hide") else t("Ketuk alamat untuk melihat penuh", "Tap address to show in full"),
             fontSize = 11.sp, color = c.onPrimaryContainer)
-        Text("${t("Belum matang", "Immature")}: ${if (hide) "••••" else Live.immature ?: "—"}", fontSize = 12.sp, color = c.onPrimaryContainer)
-        if (prefs(ctx).getBoolean("pool", true)) {
-            Text(t("Ini saldo on-chain. Hasil pool yang belum dibayar ada di web pool.", "This is the on-chain balance. Unpaid pool earnings are on the pool website."),
-                fontSize = 12.sp, color = c.onPrimaryContainer)
-            TextButton({
-                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("address", me))
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://pool.armax-coin.cloud")))
-            }) { Text(t("Salin alamat & buka web pool", "Copy address & open pool site"), color = c.onPrimaryContainer) }
+        Text("${t("Belum matang", "Immature")}: ${if (hide) "••••" else if (isPool) pool?.let { coins(it.optLong("immature_balance")) } ?: "—" else Live.immature ?: "—"}", fontSize = 12.sp, color = c.onPrimaryContainer)
+        if (isPool) {
+            pool?.let {
+                Text("${t("Sudah dibayar", "Paid out")}: ${if (hide) "••••" else coins(it.optLong("total_paid"))}", fontSize = 12.sp, color = c.onPrimaryContainer)
+                Text("${t("Di dompet (bisa dikirim)", "In wallet (sendable)")}: ${if (hide) "••••" else Live.balance ?: "—"}", fontSize = 12.sp, color = c.onPrimaryContainer)
+                Text("Pool 10m: %.2f MH/s · Share: %d".format(it.optDouble("hashrate_10m", 0.0) / 1_000_000.0, it.optLong("valid_shares")), fontSize = 12.sp, color = c.onPrimaryContainer)
+            }
+            if (poolError) Text(t("Data pool gagal diambil, dicoba lagi.", "Could not load pool data, retrying."), fontSize = 12.sp, color = c.onPrimaryContainer)
         }
         if (!Live.running) Text(t("Mulai mining agar node aktif dan saldo diperbarui.", "Start mining to run the node and update balance."), fontSize = 12.sp, color = c.onPrimaryContainer)
     }
@@ -254,3 +268,18 @@ private fun BigBalance(v: String, color: Color) {
     }
 }
 
+
+private suspend fun fetchPool(address: String): org.json.JSONObject? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    runCatching {
+        val c = java.net.URL("https://pool.armax-coin.cloud/api/miner/$address").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 8000
+        try {
+            org.json.JSONObject(c.inputStream.bufferedReader().readText())
+        } finally {
+            c.disconnect()
+        }
+    }.getOrNull()
+}
+
+private fun coins(armoids: Long) = java.math.BigDecimal.valueOf(armoids, 8).toPlainString()
