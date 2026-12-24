@@ -1,6 +1,8 @@
 package id.kor.armax
 
 import android.content.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPaste
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -29,33 +31,6 @@ fun status(s: String) = if (Look.lang == 0) s else mapOf(
     "Sinkronisasi" to "Syncing", "Jeda: terlalu panas" to "Paused: too hot", "HP hangat: 1 thread" to "Phone warm: 1 thread",
     "Node berhenti, lihat log" to "Node stopped, see logs", "Error, lihat log" to "Error, see logs",
 )[s] ?: s
-
-@Composable
-fun NetworkInfo() {
-    val s = Live.stats
-    fun v(k: String) = s?.optString(k)?.ifEmpty { null } ?: "—"
-    Panel(t("Info jaringan", "Network info")) {
-        listOf(
-            "Chain" to "ARMX-TESTNET-1",
-            t("Kesulitan", "Difficulty") to v("difficulty_formatted"),
-            "Hashrate" to v("network_hashrate_formatted"),
-            "Algo" to v("pow_algo_name"),
-            t("Suplai beredar", "Circulating") to v("circulating_supply"),
-            "Mempool" to v("mempool_size"),
-            "Total tx" to v("total_tx"),
-            t("Target blok", "Block time") to "120 s",
-            t("Hadiah blok", "Block reward") to v("block_reward") + " tARMX",
-            "Halving" to "1.050.000",
-            t("Kematangan", "Maturity") to "10",
-            t("Port P2P", "P2P port") to "19335",
-        ).forEach { (k, x) ->
-            Row(Modifier.fillMaxWidth()) {
-                Text(k, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(x)
-            }
-        }
-    }
-}
 
 @Composable
 fun Logs() {
@@ -88,19 +63,30 @@ fun Send() {
     val scope = rememberCoroutineScope()
     var to by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
+    var fee by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf("") }
     Panel(t("Kirim", "Send")) {
-        OutlinedTextField(to, { to = it.trim() }, Modifier.fillMaxWidth(), label = { Text(t("Alamat tujuan", "Recipient")) })
+        KV(t("Saldo tersedia", "Spendable"), "${Live.balance ?: "—"} tARMX")
+        OutlinedTextField(to, { to = it.trim() }, Modifier.fillMaxWidth(), label = { Text(t("Alamat tujuan", "Recipient")) },
+            trailingIcon = { IconButton({ to = ctx.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()?.trim() ?: to }) { Icon(Icons.Default.ContentPaste, null) } })
         OutlinedTextField(amount, { amount = it.replace(',', '.') }, Modifier.fillMaxWidth(), label = { Text(t("Jumlah tARMX", "Amount tARMX")) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            trailingIcon = { TextButton({
+                val m = (Live.balance?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO) - (fee.toBigDecimalOrNull() ?: "0.001".toBigDecimal())
+                if (m.signum() > 0) amount = m.toPlainString()
+            }) { Text("MAX") } })
+        OutlinedTextField(fee, { fee = it.replace(',', '.') }, Modifier.fillMaxWidth(), label = { Text(t("Biaya miner (kosong = otomatis)", "Miner fee (blank = auto)")) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        KV("Total", ((amount.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO) + (fee.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO)).toPlainString() + if (fee.isEmpty()) t(" + biaya otomatis", " + auto fee") else "")
+        KV("Nonce", "#" + (Live.acct?.optString("next_nonce") ?: "—"))
         val ready = Live.synced && Live.running
         Button(
             onClick = { confirm = true },
             enabled = ready && !busy && to.startsWith("armx1") && amount.toBigDecimalOrNull()?.signum() == 1,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (busy) t("Mengirim...", "Sending...") else t("Kirim", "Send")) }
+        ) { Text(if (busy) t("Mengirim...", "Sending...") else t("Tinjau & tanda tangani", "Review & sign")) }
         if (!ready) Text(t("Nyalakan mining dan tunggu tersinkron.", "Start mining and wait for sync."))
         if (result.isNotEmpty()) Text(result, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
@@ -116,7 +102,7 @@ fun Send() {
                     if (words != null) {
                         busy = true
                         scope.launch {
-                            result = withContext(Dispatchers.IO) { send(ctx.applicationContext, words, to, amount) }
+                            result = withContext(Dispatchers.IO) { send(ctx.applicationContext, words, to, amount, fee) }
                             busy = false
                         }
                     }
@@ -128,7 +114,7 @@ fun Send() {
 }
 
 /** Keystore sementara dari seed phrase, dihapus setelah transaksi. */
-private fun send(c: Context, words: String, to: String, amount: String): String {
+private fun send(c: Context, words: String, to: String, amount: String, fee: String): String {
     val file = File(c.filesDir, "send.json")
     val pass = UUID.randomUUID().toString() + "-Aa1!"
     fun run(name: String, args: List<String>, input: String?): String {
@@ -144,7 +130,7 @@ private fun send(c: Context, words: String, to: String, amount: String): String 
         file.delete()
         run("armwallet", listOf("-network", "testnet", "-restore-interactive", "-file", file.absolutePath), words + "\n")
         run("armsend", listOf("-network", "testnet", "-wallet", file.absolutePath, "-to", to, "-amount", amount,
-            "-daemon", Live.rpc, "-datadir", Bin.dataDir(c).absolutePath), null).takeLast(600)
+            "-daemon", Live.rpc, "-datadir", Bin.dataDir(c).absolutePath) + (if (fee.isEmpty()) emptyList() else listOf("-fee", fee)), null).takeLast(600)
     } catch (e: Exception) {
         e.message ?: "Error"
     } finally {

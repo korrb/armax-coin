@@ -21,6 +21,8 @@ import javax.crypto.spec.GCMParameterSpec
 object Live {
     var stats by mutableStateOf<org.json.JSONObject?>(null)
     @Volatile var rpc = ""
+    var acct by mutableStateOf<org.json.JSONObject?>(null)
+    var txs by mutableStateOf<org.json.JSONArray?>(null)
     var running by mutableStateOf(false)
     var status by mutableStateOf("Berhenti")
     var hashrate by mutableStateOf("-")

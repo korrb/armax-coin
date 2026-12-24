@@ -155,7 +155,9 @@ class MinerService : Service() {
                     Live.bestHeight = stats.optLong("best_peer_height")
                     Live.peers = stats.optInt("peers_active")
                     Live.synced = stats.optBoolean("synced") && Live.peers > 0
+                    runCatching { org.json.JSONArray(URL("$rpc/history?address=$address&limit=50").readText()) }.getOrNull()?.let { Live.txs = it }
                     get("/balance?address=$address")?.let {
+                        Live.acct = it
                         Live.balance = it.optString("spendable_balance")
                         Live.immature = it.optString("immature_balance")
                     }
@@ -179,7 +181,7 @@ class MinerService : Service() {
                 val (target, reason) = when {
                     cooling -> 0 to "Jeda: terlalu panas"
                     !charging && level < LOW_BATTERY -> 0 to "Jeda: baterai di bawah $LOW_BATTERY%"
-                    !Live.synced -> 0 to (if (Live.peers == 0) "Mencari peer" else "Sinkronisasi")
+                    !prefs(this).getBoolean("pool", false) && !Live.synced -> 0 to (if (Live.peers == 0) "Mencari peer" else "Sinkronisasi")
                     t == null -> 1 to "Sensor suhu tidak terbaca: 1 thread"
                     warm -> 1 to "HP hangat: 1 thread"
                     else -> chosen to "Mining"
@@ -203,8 +205,11 @@ class MinerService : Service() {
                             listOf(
                                 "-network", "testnet", "-miner", address, "-datadir", dir,
                                 "-threads", target.toString(), "-statsinterval", "5",
-                                "-daemon", rpc,
-                            ),
+                                
+                            ) + if (prefs(this).getBoolean("pool", false)) listOf(
+                                "-pool", (prefs(this).getString("poolUrl", null) ?: "stratum+tcp://pool.armax-coin.cloud:3333").replace("stratum+", ""),
+                                "-worker", prefs(this).getString("worker", "phone")!!, "-pass", prefs(this).getString("poolPass", "x")!!,
+                            ) else listOf("-daemon", rpc),
                         ).start()
                         pipe(miner, true)
                     }

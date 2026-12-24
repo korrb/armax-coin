@@ -188,55 +188,6 @@ private fun Mark(sizeDp: Int) {
 }
 
 @Composable
-private fun Root() {
-    val ctx = LocalContext.current
-    var address by remember { mutableStateOf(Wallet.address(ctx)) }
-    var tab by remember { mutableIntStateOf(0) }
-    val current = address
-    if (current == null) {
-        Onboarding { address = Wallet.address(ctx) }
-        return
-    }
-    val tabs = listOf(
-        t("Beranda", "Home") to R.drawable.ic_home,
-        t("Jaringan", "Network") to R.drawable.ic_net,
-        t("Dompet", "Wallet") to R.drawable.ic_wallet,
-        "Logs" to R.drawable.ic_net,
-        t("Profil", "Profile") to R.drawable.ic_set,
-    )
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            when (tab) {
-                0 -> Home()
-                1 -> Network()
-                2 -> WalletTab(current) {
-                    address = null
-                    tab = 0
-                }
-                3 -> Logs()
-                else -> {
-                    Profile()
-                    Settings()
-                }
-            }
-        }
-        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-            tabs.forEachIndexed { i, (label, icon) ->
-                NavigationBarItem(
-                    selected = tab == i,
-                    onClick = { tab = i },
-                    icon = { Icon(painterResource(icon), contentDescription = null) },
-                    label = { Text(label) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun Onboarding(done: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -326,8 +277,7 @@ fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Home() {
-    BalanceHero()
+fun MiningCore() {
     Orb()
     Panel("Mining") {
         Text(status(Live.status), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
@@ -340,34 +290,6 @@ private fun Home() {
         }
     }
     Threads()
-}
-
-@Composable
-private fun BalanceHero() {
-    val ctx = LocalContext.current
-    var hidden by remember { mutableStateOf(prefs(ctx).getBoolean("hideBalance", false)) }
-    val a = Accents[Look.accent]
-    Column(
-        Modifier.fillMaxWidth()
-            .background(Brush.linearGradient(listOf(a.second, Color(0xFF111014))), RoundedCornerShape(28.dp))
-            .padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(t("Saldo testnet", "Testnet balance"), color = Color.White, modifier = Modifier.weight(1f))
-            TextButton(onClick = {
-                hidden = !hidden
-                prefs(ctx).edit().putBoolean("hideBalance", hidden).apply()
-            }) { Text(if (hidden) t("Tampilkan", "Show") else t("Sembunyikan", "Hide"), color = Color.White) }
-        }
-        val total = if (hidden) "••••••" else Live.balance ?: "—"
-        Text("$total tARMX", style = BigNumberStyle.copy(fontSize = if (total.length > 12) 22.sp else 32.sp), color = Color.White)
-        Text(
-            "${t("Belum matang", "Immature")}: ${if (hidden) "••••" else Live.immature ?: "—"}",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color.White,
-        )
-    }
 }
 
 @Composable
@@ -525,42 +447,11 @@ private fun Threads() {
 }
 
 @Composable
-private fun Network() {
-    Panel(t("Jaringan", "Network")) {
-        Row(Modifier.fillMaxWidth()) {
-            Stat(t("Blok", "Blocks"), Live.height.toString(), Modifier.weight(1f))
-            Stat("Target", maxOf(Live.bestHeight, Live.height).toString(), Modifier.weight(1f))
-            Stat("Peer", Live.peers.toString(), Modifier.weight(1f))
-        }
-        val best = maxOf(Live.bestHeight, Live.height)
-        LinearProgressIndicator(
-            progress = { if (best > 0) Live.height.toFloat() / best else 0f },
-            modifier = Modifier.fillMaxWidth(),
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-        )
-        Text(if (Live.synced) t("Tersinkron", "Synced") else t("Belum tersinkron", "Not synced"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    NetworkInfo()
-}
-
-@Composable
-private fun WalletTab(address: String, removed: () -> Unit) {
+fun WalletTab(address: String, removed: () -> Unit) {
     val ctx = LocalContext.current
     val auth = rememberAuth()
     var phrase by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
-    Panel(t("Alamat penerima", "Receive")) {
-        Receive(address)
-        Text(address, fontFamily = FontFamily.Monospace)
-        Button(
-            onClick = {
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                    .setPrimaryClip(ClipData.newPlainText("alamat", address))
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(t("Salin alamat", "Copy address")) }
-    }
-    Send()
     Panel(t("Cadangan", "Backup")) {
         Text(t("Siapa pun yang melihat seed phrase bisa mengambil dompetmu.", "Anyone who sees your seed phrase can take your wallet."), style = MaterialTheme.typography.bodySmall)
         OutlinedButton(
@@ -630,7 +521,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
-private fun Settings() {
+fun Settings() {
     val ctx = LocalContext.current
     val auth = rememberAuth()
     var lock by remember { mutableStateOf(prefs(ctx).getBoolean("lock", true)) }
