@@ -101,7 +101,7 @@ private fun HomePage(me: String, go: (String) -> Unit) {
                 Icon(if (hide) Icons.Default.VisibilityOff else Icons.Default.Visibility, null, tint = c.onPrimaryContainer)
             }
         }
-        Text(if (hide) "••••••" else Live.balance ?: "—", fontSize = 36.sp, fontWeight = FontWeight.Black, color = c.onPrimaryContainer)
+        BigBalance(if (hide) "••••••••" else (Live.balance?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).setScale(8, java.math.RoundingMode.DOWN).toPlainString(), c.onPrimaryContainer)
         Text("tARMX", color = c.onPrimaryContainer)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         var full by remember { mutableStateOf(false) }
@@ -233,5 +233,23 @@ private fun Convert() {
         KV("Protocol", "Testnet Burn & Claim")
         KV("Security", "ML-DSA-65")
         Button({}, Modifier.fillMaxWidth(), enabled = false) { Text(t("Tukar (belum tersedia)", "Convert (unavailable)")) }
+    }
+}
+
+@Composable
+private fun BigBalance(v: String, color: Color) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val size = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth / (v.length * 0.62f)).toSp() }
+        Text(v, fontSize = if (size.value > 48f) 48.sp else size, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            fontWeight = FontWeight.Bold, color = color, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun BigBalance(v: String, color: Color) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val size = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth / (v.length * 0.62f)).toSp() }
+        Text(v, fontSize = if (size.value > 48f) 48.sp else size, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            fontWeight = FontWeight.Bold, color = color, maxLines = 1, softWrap = false)
     }
 }

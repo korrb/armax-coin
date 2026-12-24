@@ -134,10 +134,11 @@ class MinerService : Service() {
             val port = ServerSocket(0).use { it.localPort }.toString()
             rpc = "http://127.0.0.1:$port"
             Live.rpc = rpc
+            java.io.File(dir).walkTopDown().filter { it.name == "debug.log" }.forEach { it.delete() }
             node = Bin.builder(
                 this, "armcoind",
                 listOf(
-                    "-network", "testnet", "-datadir", dir,
+                    "-network", "testnet", "-datadir", dir, "-loglevel", "warn",
                     "-rpcbind", "127.0.0.1", "-rpcport", port, "-p2pbind", "127.0.0.1",
                 ),
             ).start()
