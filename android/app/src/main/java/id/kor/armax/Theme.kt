@@ -37,12 +37,12 @@ val Accents = listOf(
 object Look {
     var theme by mutableStateOf(1)
         private set
-    var accent by mutableStateOf(0)
+    var accent by mutableStateOf(2)
         private set
 
     var lang by mutableStateOf(0)
         private set
-    var dynamic by mutableStateOf(true)
+    var dynamic by mutableStateOf(false)
         private set
 
     fun setLang(c: Context, v: Int) {
@@ -57,9 +57,9 @@ object Look {
 
     fun load(c: Context) {
         lang = prefs(c).getInt("language", 0).coerceIn(Languages.indices)
-        dynamic = prefs(c).getBoolean("dynamic", true)
+        dynamic = prefs(c).getBoolean("dynamic", false)
         theme = prefs(c).getInt("theme", 1)
-        accent = prefs(c).getInt("accent", 0).coerceIn(Accents.indices)
+        accent = prefs(c).getInt("accent", 2).coerceIn(Accents.indices)
     }
 
     fun setTheme(c: Context, v: Int) {

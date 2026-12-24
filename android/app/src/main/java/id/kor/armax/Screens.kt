@@ -57,7 +57,7 @@ fun Root() {
                     "send" -> Send()
                     "receive" -> Panel(t("Terima", "Receive")) { Receive(me); Address(me) }
                     "convert" -> Convert()
-                    "settings" -> { Profile(); Settings(); WalletTab(me) { address = null; page = "home" } }
+                    "settings" -> { Profile(); Settings(); WalletTab(me) { address = null; page = "home" }; Credits() }
                     else -> HomePage(me) { page = it }
                 }
             }
@@ -201,7 +201,7 @@ private fun NetworkPage() {
         KV(t("Versi app", "App version"), ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "—")
         KV("Crypto", "Native CGO (ARM64)")
     }
-    Button({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://testnet1.armax-coin.cloud"))) }, Modifier.fillMaxWidth()) { Text("Armaxcoin Explorer") }
+    Button({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://testnet.explorer.armax-coin.cloud/explorer"))) }, Modifier.fillMaxWidth()) { Text("Armaxcoin Explorer") }
 }
 
 @Composable
