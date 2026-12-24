@@ -32,7 +32,7 @@ fun Root() {
     val me = address ?: return Onboarding { address = Wallet.address(ctx) }
     BackHandler(page != "home") { page = "home" }
     val tabs = listOf(
-        Triple("home", "Home", Icons.Default.Home), Triple("history", t("Riwayat", "History"), Icons.Default.History),
+        Triple("home", t("Beranda", "Home"), Icons.Default.Home), Triple("history", t("Riwayat", "History"), Icons.Default.History),
         Triple("mine", "Mining", Icons.Default.Bolt), Triple("net", t("Jaringan", "Network"), Icons.Default.Dns),
         Triple("logs", "Logs", Icons.Default.Terminal),
     )

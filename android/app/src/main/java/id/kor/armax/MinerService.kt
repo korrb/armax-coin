@@ -63,7 +63,7 @@ class MinerService : Service() {
         nm.createNotificationChannel(NotificationChannel("mine", "Mining", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "mine")
             .setSmallIcon(R.drawable.ic_app)
-            .setContentTitle("Armax Miner berjalan")
+            .setContentTitle(t("Armax Miner berjalan", "Armax Miner is running"))
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {

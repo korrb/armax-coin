@@ -150,9 +150,9 @@ fun rememberAuth(): (() -> Unit) -> Unit {
     return { ok ->
         @Suppress("DEPRECATION")
         val intent = ctx.getSystemService(KeyguardManager::class.java)
-            .createConfirmDeviceCredentialIntent("Armax Miner", "Konfirmasi identitas")
+            .createConfirmDeviceCredentialIntent("Armax Miner", t("Konfirmasi identitas", "Confirm identity"))
         if (intent == null) {
-            Toast.makeText(ctx, "Pasang kunci layar (PIN/pola) di HP dulu", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, t("Pasang kunci layar (PIN/pola) di HP dulu", "Set a screen lock (PIN/pattern) first"), Toast.LENGTH_LONG).show()
         } else {
             action = ok
             launcher.launch(intent)
@@ -459,7 +459,7 @@ fun WalletTab(address: String, removed: () -> Unit) {
                 auth {
                     phrase = Wallet.phrase(ctx)
                     if (phrase == null) {
-                        Toast.makeText(ctx, "Tidak bisa dibuka. Kunci layar mungkin pernah diganti.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(ctx, t("Tidak bisa dibuka. Kunci layar mungkin pernah diganti.", "Can't open. The screen lock may have changed."), Toast.LENGTH_LONG).show()
                     }
                 }
             },

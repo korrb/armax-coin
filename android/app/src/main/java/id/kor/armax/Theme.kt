@@ -47,7 +47,7 @@ object Look {
 
     fun setLang(c: Context, v: Int) {
         lang = v
-        prefs(c).edit().putInt("lang", v).apply()
+        prefs(c).edit().putInt("language", v).apply()
     }
 
     fun setDynamic(c: Context, v: Boolean) {
@@ -56,7 +56,7 @@ object Look {
     }
 
     fun load(c: Context) {
-        lang = prefs(c).getInt("lang", 0)
+        lang = prefs(c).getInt("language", 0).coerceIn(Languages.indices)
         dynamic = prefs(c).getBoolean("dynamic", true)
         theme = prefs(c).getInt("theme", 1)
         accent = prefs(c).getInt("accent", 0).coerceIn(Accents.indices)

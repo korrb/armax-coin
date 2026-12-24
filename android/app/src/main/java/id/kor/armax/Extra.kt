@@ -5,6 +5,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -23,14 +25,6 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
-
-fun t(id: String, en: String) = if (Look.lang == 1) en else id
-
-fun status(s: String) = if (Look.lang == 0) s else mapOf(
-    "Berhenti" to "Stopped", "Menyalakan node" to "Starting node", "Mencari peer" to "Finding peers",
-    "Sinkronisasi" to "Syncing", "Jeda: terlalu panas" to "Paused: too hot", "HP hangat: 1 thread" to "Phone warm: 1 thread",
-    "Node berhenti, lihat log" to "Node stopped, see logs", "Error, lihat log" to "Error, see logs",
-)[s] ?: s
 
 @Composable
 fun Logs() {
@@ -149,8 +143,8 @@ fun Profile() {
         Text("${t("Blok ditemukan", "Blocks mined")}: ${prefs(ctx).getInt("blocks", 0)}")
     }
     Panel(t("Bahasa", "Language")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Indonesia", "English").forEachIndexed { i, n ->
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(t("Sistem", "System"), "English", "Español", "Русский", "Indonesia").forEachIndexed { i, n ->
                 FilterChip(Look.lang == i, { Look.setLang(ctx, i) }, { Text(n) })
             }
         }

@@ -123,7 +123,7 @@ object Wallet {
     fun create(c: Context, phrase: String?): String? {
         val file = Bin.walletFile(c)
         return runCatching<String?> {
-            check(address(c) == null) { "Dompet sudah ada" }
+            check(address(c) == null) { t("Dompet sudah ada", "Wallet already exists") }
             file.delete()
             Vault.destroy()
             // kata sandi sekali pakai: file keystore langsung dihapus setelah alamat dibaca
@@ -136,20 +136,20 @@ object Wallet {
             p.outputStream.use { if (words != null) it.write((words + "\n").toByteArray()) }
             val out = p.inputStream.bufferedReader().readText()
             check(p.waitFor(60, TimeUnit.SECONDS) && p.exitValue() == 0) {
-                if (phrase != null) "Seed phrase tidak valid" else "Gagal membuat dompet"
+                if (phrase != null) t("Seed phrase tidak valid", "Invalid seed phrase") else t("Gagal membuat dompet", "Could not create wallet")
             }
             val address = Regex("(?:Wallet|Restored) Address\\s*:\\s*(\\S+)").find(out)?.groupValues?.get(1)
-                ?: error("Alamat tidak terbaca")
+                ?: error(t("Alamat tidak terbaca", "Unreadable address"))
             val seed = words
                 ?: Regex("\"([a-z]+(?: [a-z]+){11,23})\"").find(out)?.groupValues?.get(1)
-                ?: error("Seed phrase tidak terbaca")
+                ?: error(t("Seed phrase tidak terbaca", "Unreadable seed phrase"))
             prefs(c).edit()
                 .putString("address", address)
                 .putString("phrase", Vault.seal(seed))
                 .putInt("blocks", 0)
                 .apply()
             null
-        }.getOrElse { it.message ?: "Gagal" }.also { file.delete() }
+        }.getOrElse { it.message ?: t("Gagal", "Failed") }.also { file.delete() }
     }
 
     fun remove(c: Context) {
