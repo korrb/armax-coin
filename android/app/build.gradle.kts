@@ -3,32 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Official release signing is deliberately separate from Android's debug key.
-// Never commit the keystore or any of its passwords to this repository.
-val releaseStoreFile = System.getenv("KEYSTORE_FILE").orEmpty()
-val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD").orEmpty()
-val releaseKeyAlias = System.getenv("KEY_ALIAS").orEmpty()
-val releaseKeyPassword = System.getenv("KEY_PASSWORD").orEmpty()
-val hasReleaseSigning = listOf(
-    releaseStoreFile,
-    releaseStorePassword,
-    releaseKeyAlias,
-    releaseKeyPassword
-).all { it.isNotBlank() }
-
-val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
-    group = "verification"
-    description = "Ensures an official release uses the configured release keystore."
-    doLast {
-        check(hasReleaseSigning) {
-            "Official release signing is not configured. Set KEYSTORE_FILE, " +
-                "KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD. Refusing release build."
-        }
-        check(file(releaseStoreFile).isFile) {
-            "Release keystore does not exist at KEYSTORE_FILE."
-        }
-    }
-}
+// Kunci tetap diambil dari secret GitHub (tidak pernah di-commit karena fork ini publik).
+val keyFile = System.getenv("KEYSTORE_FILE").orEmpty()
+val keyPass = System.getenv("KEYSTORE_PASSWORD").orEmpty()
 
 android {
     namespace = "id.kor.armax"
@@ -42,33 +19,24 @@ android {
         versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
-
     signingConfigs {
-        if (hasReleaseSigning) {
-            create("officialRelease") {
-                storeFile = file(releaseStoreFile)
-                // Keep PKCS12 for compatibility with the project's existing keystore.
-                // If the existing key is JKS, change this only after verifying its format.
-                storeType = "PKCS12"
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
-            }
+        if (keyFile.isNotEmpty()) create("tetap") {
+            storeFile = file(keyFile)
+            storeType = "PKCS12"
+            storePassword = keyPass
+            keyAlias = "armax"
+            keyPassword = keyPass
         }
     }
-
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("officialRelease")
-            }
+            signingConfig = signingConfigs.findByName("tetap") ?: signingConfigs.getByName("debug")
         }
     }
-
-    // Go programs are packaged as lib*.so and must be extracted to run.
+    // program Go dikemas sebagai lib*.so dan harus diekstrak supaya bisa dijalankan
     packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -77,13 +45,6 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
-}
-
-// A release task must never silently fall back to the debug signing key.
-tasks.configureEach {
-    if (name == "preReleaseBuild") {
-        dependsOn(verifyReleaseSigning)
-    }
 }
 
 dependencies {

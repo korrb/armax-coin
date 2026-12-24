@@ -1,32 +1,3 @@
-# SlopArmax — Armaxcoin Community Fork
-
-> [!IMPORTANT]
-> **Fork identity and release ownership**
-> This repository is a community-maintained fork of [armaxcoincore/armax-coin](https://github.com/armaxcoincore/armax-coin). The Android application distributed from this fork is branded **SlopArmax**. It is not automatically an official release of the upstream Armaxcoin project. Changes, Android builds, release signing keys, APK checksums, and release announcements produced by this fork are the responsibility of this fork's maintainers. Upstream documentation below describes the upstream protocol/software where applicable; it must not be interpreted as proof that a SlopArmax APK was built or signed by upstream maintainers.
-
-**Repository:** [korrb/armax-coin](https://github.com/korrb/armax-coin)  
-**Upstream:** [armaxcoincore/armax-coin](https://github.com/armaxcoincore/armax-coin)
-
-## SlopArmax Android release and verification
-
-SlopArmax Android builds must be treated as separate artifacts from upstream desktop/node releases. Do not install an APK merely because its filename or app label says SlopArmax. For each public Android release, maintainers should publish: the exact source commit, release version, APK SHA-256 checksum, APK signing-certificate SHA-256 fingerprint, and a link to the successful build workflow. Users should verify the APK signature and compare the fingerprint/checksum against values published through the fork's trusted release page. A checksum alone does not authenticate the publisher.
-
-### APK signing status
-
-The signing identity used by any previously distributed SlopArmax `0.2.0` APK has **not yet been confirmed** in this repository snapshot. Until maintainers inspect an existing `0.2.0` APK and establish whether users already have it installed, do not generate a replacement signing key or publish a new APK as an in-place update. Android normally requires updates to be signed with the same signing identity as the installed application. See [`android/RELEASE_SIGNING.md`](android/RELEASE_SIGNING.md) for the safe migration and release procedure.
-
-The release build is intended to fail closed when official signing credentials are missing. Debug-signed APKs are for development/testing only and must never be presented as official release APKs. The signing keystore and passwords must never be committed to this repository, included in source ZIPs, or pasted into issues/chats. Store signing credentials in a restricted GitHub Actions Environment and keep secure offline backups.
-
-### Network and privacy disclosure
-
-The Android app may connect to configured testnet peer nodes and, when mining through a pool, to the configured mining-pool endpoint. A peer or pool operator can observe connection metadata such as the connecting IP address; a pool can also receive the miner/worker identifier and share-submission data required by the mining protocol. Local RPC endpoints are intended for local-device communication. Consult the app's current network settings and source code for the exact endpoints in the build being used; endpoints can change between versions. Never enter or send a wallet recovery phrase to a peer, pool, support account, website, or developer.
-
-### Testnet and project status
-
-This fork's Android app and the upstream project documentation may refer to `ARMX-TESTNET-1`. Testnet balances are test assets and should not be represented as having monetary value. Mainnet launch, exchange listing, liquidity, rewards migration, and future conversion must not be promised unless independently confirmed by an official, published decision.
-
----
-
 # Armaxcoin (`armax-coin`)
 
 **Canonical Repository:** [github.com/armaxcoincore/armax-coin](https://github.com/armaxcoincore/armax-coin)  
