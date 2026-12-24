@@ -208,7 +208,7 @@ private fun NetworkPage() {
 private fun PoolSettings() {
     val ctx = LocalContext.current
     val p = prefs(ctx)
-    var pool by remember { mutableStateOf(p.getBoolean("pool", false)) }
+    var pool by remember { mutableStateOf(p.getBoolean("pool", true)) }
     Panel(t("Protokol mining", "Mining protocol")) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(true to "Stratum Pool", false to "Solo (node)").forEach { (v, n) ->

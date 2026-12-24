@@ -399,7 +399,7 @@ private fun Tile(label: String, selected: Boolean, modifier: Modifier, onClick: 
 private fun Threads() {
     val ctx = LocalContext.current
     val cores = remember { Runtime.getRuntime().availableProcessors() }
-    var chosen by remember { mutableIntStateOf(prefs(ctx).getInt("threads", 1).coerceIn(1, cores)) }
+    var chosen by remember { mutableIntStateOf(prefs(ctx).getInt("threads", (cores / 2).coerceIn(1, 4)).coerceIn(1, cores)) }
     var pending by remember { mutableStateOf<Int?>(null) }
     var never by remember { mutableStateOf(false) }
     fun choose(n: Int) {
@@ -521,6 +521,44 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
+private fun Performance() {
+    val ctx = LocalContext.current
+    var noHeat by remember { mutableStateOf(prefs(ctx).getBoolean("noHeatLimit", false)) }
+    var noBattery by remember { mutableStateOf(prefs(ctx).getBoolean("noBatteryLimit", false)) }
+    var noDelay by remember { mutableStateOf(prefs(ctx).getBoolean("noDelay", false)) }
+    var confirmHeat by remember { mutableStateOf(false) }
+    fun save(key: String, value: Boolean) = prefs(ctx).edit().putBoolean(key, value).apply()
+    Panel(t("Performa mining", "Mining performance")) {
+        SwitchRow(t("Abaikan batas suhu", "Ignore temperature limits"), noHeat) { v ->
+            if (v) confirmHeat = true else { noHeat = false; save("noHeatLimit", false) }
+        }
+        SwitchRow(t("Tetap mining saat baterai lemah", "Keep mining on low battery"), noBattery) { v ->
+            noBattery = v
+            save("noBatteryLimit", v)
+        }
+        SwitchRow(t("Tanpa jeda", "No delays"), noDelay) { v ->
+            noDelay = v
+            save("noDelay", v)
+        }
+    }
+    if (confirmHeat) {
+        AlertDialog(
+            onDismissRequest = { confirmHeat = false },
+            title = { Text(t("Matikan pelindung suhu?", "Turn off heat protection?")) },
+            text = { Text(t("HP bisa overheat, baterai bisa rusak atau menggembung. Jangan ditinggal atau dicas saat mining.", "The phone can overheat and the battery can be damaged or swell. Don't leave it unattended or charge it while mining.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmHeat = false
+                    noHeat = true
+                    save("noHeatLimit", true)
+                }) { Text(t("Matikan", "Turn off")) }
+            },
+            dismissButton = { TextButton(onClick = { confirmHeat = false }) { Text(t("Batal", "Cancel")) } },
+        )
+    }
+}
+
+@Composable
 fun Settings() {
     val ctx = LocalContext.current
     val auth = rememberAuth()
@@ -550,6 +588,7 @@ fun Settings() {
             }
         }
     }
+    Performance()
     Panel(t("Keamanan", "Security")) {
         // mematikan perlindungan harus dengan PIN; menyalakan tidak
         fun set(key: String, value: Boolean, after: () -> Unit) {

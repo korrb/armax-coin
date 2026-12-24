@@ -172,19 +172,22 @@ class MinerService : Service() {
                 val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) ?: 100
                 val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
                 Live.temp = t
+                val noHeatLimit = prefs(this).getBoolean("noHeatLimit", false)
+                val noBatteryLimit = prefs(this).getBoolean("noBatteryLimit", false)
+                val noDelay = prefs(this).getBoolean("noDelay", false)
                 if (t != null) {
                     if (t >= PAUSE_AT) cooling = true else if (t <= RESUME_AT) cooling = false
                     if (t >= ONE_THREAD_AT) warm = true else if (t <= FULL_AT) warm = false
                 }
 
-                val chosen = prefs(this).getInt("threads", 1)
+                val chosen = prefs(this).getInt("threads", (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4))
                     .coerceIn(1, Runtime.getRuntime().availableProcessors())
                 val (target, reason) = when {
-                    cooling -> 0 to "Jeda: terlalu panas"
-                    !charging && level < LOW_BATTERY -> 0 to "Jeda: baterai di bawah $LOW_BATTERY%"
-                    !prefs(this).getBoolean("pool", false) && !Live.synced -> 0 to (if (Live.peers == 0) "Mencari peer" else "Sinkronisasi")
-                    t == null -> 1 to "Sensor suhu tidak terbaca: 1 thread"
-                    warm -> 1 to "HP hangat: 1 thread"
+                    cooling && !noHeatLimit -> 0 to "Jeda: terlalu panas"
+                    !noBatteryLimit && !charging && level < LOW_BATTERY -> 0 to "Jeda: baterai di bawah $LOW_BATTERY%"
+                    !prefs(this).getBoolean("pool", true) && !Live.synced -> 0 to (if (Live.peers == 0) "Mencari peer" else "Sinkronisasi")
+                    t == null && !noHeatLimit -> 1 to "Sensor suhu tidak terbaca: 1 thread"
+                    warm && !noHeatLimit -> 1 to "HP hangat: 1 thread"
                     else -> chosen to "Mining"
                 }
                 Live.status = reason
@@ -196,7 +199,7 @@ class MinerService : Service() {
                 // turun langsung; naik lagi paling cepat tiap 60 detik (kecuali baru mulai)
                 val now = System.currentTimeMillis()
                 val apply = target != minerThreads &&
-                    (target < minerThreads || minerThreads == 0 || now - lastChange > 60_000)
+                    (target < minerThreads || minerThreads == 0 || noDelay || now - lastChange > 60_000)
                 if (apply) {
                     Bin.stop(miner)
                     miner = null
@@ -207,10 +210,10 @@ class MinerService : Service() {
                                 "-network", "testnet", "-miner", address, "-datadir", dir,
                                 "-threads", target.toString(), "-statsinterval", "5",
                                 
-                            ) + if (prefs(this).getBoolean("pool", false)) listOf(
+                            ) + if (prefs(this).getBoolean("pool", true)) listOf(
                                 "-pool", (prefs(this).getString("poolUrl", null) ?: "stratum+tcp://pool.armax-coin.cloud:3333").replace("stratum+", ""),
                                 "-worker", prefs(this).getString("worker", "phone")!!, "-pass", prefs(this).getString("poolPass", "x")!!,
-                            ) else listOf("-daemon", rpc),
+                            ) else listOf("-daemon", rpc, "-delay", if (noDelay) "100" else "2000"),
                         ).start()
                         pipe(miner, true)
                     }
