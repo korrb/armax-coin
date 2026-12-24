@@ -286,7 +286,8 @@ fun MiningCore() {
         Row(Modifier.fillMaxWidth()) {
             Stat(t("Suhu", "Temp"), Live.temp?.let { "%.1f °C".format(it) } ?: "-", Modifier.weight(1f))
             Stat("Thread", Live.threads.toString(), Modifier.weight(1f))
-            Stat(t("Blok", "Blocks"), Live.blocks.toString(), Modifier.weight(1f))
+            if (prefs(LocalContext.current).getBoolean("pool", true)) Stat("Share", Live.shares.toString(), Modifier.weight(1f))
+            else Stat(t("Blok", "Blocks"), Live.blocks.toString(), Modifier.weight(1f))
         }
     }
     Threads()

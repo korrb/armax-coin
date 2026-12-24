@@ -75,10 +75,22 @@ class MinerService : Service() {
 
     private fun pipe(p: Process, miner: Boolean) = thread {
         val rate = Regex("\\| (\\d+) threads \\| ([\\d.]+ [kM]?H/s)")
+        val poolRate = Regex("\\[Stratum] ([\\d.]+) H/s")
         runCatching {
             p.inputStream.bufferedReader().forEachLine { line ->
                 Live.addLog(line)
                 if (miner) {
+                    // mode pool: format log stratum berbeda dari mode solo
+                    poolRate.find(line)?.let {
+                        val hs = it.groupValues[1].toFloatOrNull() ?: 0f
+                        Live.hashrate = when {
+                            hs >= 1_000_000f -> "%.2f MH/s".format(java.util.Locale.US, hs / 1_000_000f)
+                            hs >= 1_000f -> "%.2f kH/s".format(java.util.Locale.US, hs / 1_000f)
+                            else -> "%.0f H/s".format(java.util.Locale.US, hs)
+                        }
+                        Live.history = (Live.history + hs).takeLast(60)
+                    }
+                    if ("[Stratum Share] Accepted" in line) Live.shares++
                     rate.find(line)?.let {
                         val text = it.groupValues[2]
                         Live.hashrate = text
@@ -129,6 +141,7 @@ class MinerService : Service() {
             Live.blocks = prefs(this).getInt("blocks", 0)
             Live.status = "Menyalakan node"
             Live.history = emptyList()
+            Live.shares = 0
             Live.startedAt = System.currentTimeMillis()
             // port RPC acak; RPC dan P2P masuk hanya mendengarkan di HP sendiri
             val port = ServerSocket(0).use { it.localPort }.toString()
@@ -168,7 +181,7 @@ class MinerService : Service() {
 
                 val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val t = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-                    ?.takeIf { it != Int.MIN_VALUE }?.let { it / 10f }
+                    ?.takeIf { it > 0 }?.let { it / 10f } // sebagian HP melapor 0 = tidak terbaca
                 val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) ?: 100
                 val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
                 Live.temp = t
@@ -178,6 +191,11 @@ class MinerService : Service() {
                 if (t != null) {
                     if (t >= PAUSE_AT) cooling = true else if (t <= RESUME_AT) cooling = false
                     if (t >= ONE_THREAD_AT) warm = true else if (t <= FULL_AT) warm = false
+                } else if (Build.VERSION.SDK_INT >= 29) {
+                    // cadangan: status panas dari Android
+                    val heat = getSystemService(PowerManager::class.java).currentThermalStatus
+                    cooling = heat >= PowerManager.THERMAL_STATUS_SEVERE
+                    warm = heat >= PowerManager.THERMAL_STATUS_MODERATE
                 }
 
                 val chosen = prefs(this).getInt("threads", (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4))
@@ -186,7 +204,7 @@ class MinerService : Service() {
                     cooling && !noHeatLimit -> 0 to "Jeda: terlalu panas"
                     !noBatteryLimit && !charging && level < LOW_BATTERY -> 0 to "Jeda: baterai di bawah $LOW_BATTERY%"
                     !prefs(this).getBoolean("pool", true) && !Live.synced -> 0 to (if (Live.peers == 0) "Mencari peer" else "Sinkronisasi")
-                    t == null && !noHeatLimit -> 1 to "Sensor suhu tidak terbaca: 1 thread"
+                    t == null && Build.VERSION.SDK_INT < 29 && !noHeatLimit -> 1 to "Sensor suhu tidak terbaca: 1 thread"
                     warm && !noHeatLimit -> 1 to "HP hangat: 1 thread"
                     else -> chosen to "Mining"
                 }

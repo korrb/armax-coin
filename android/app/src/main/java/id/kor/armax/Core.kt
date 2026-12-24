@@ -35,6 +35,7 @@ object Live {
     var immature by mutableStateOf<String?>(null)
     var temp by mutableStateOf<Float?>(null)
     var blocks by mutableStateOf(0)
+    var shares by mutableStateOf(0)
     var log by mutableStateOf(listOf<String>())
     var history by mutableStateOf(listOf<Float>())
     var startedAt by mutableStateOf(0L)

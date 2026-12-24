@@ -116,6 +116,14 @@ private fun HomePage(me: String, go: (String) -> Unit) {
         Text(if (full) t("Ketuk alamat untuk menyembunyikan", "Tap address to hide") else t("Ketuk alamat untuk melihat penuh", "Tap address to show in full"),
             fontSize = 11.sp, color = c.onPrimaryContainer)
         Text("${t("Belum matang", "Immature")}: ${if (hide) "••••" else Live.immature ?: "—"}", fontSize = 12.sp, color = c.onPrimaryContainer)
+        if (prefs(ctx).getBoolean("pool", true)) {
+            Text(t("Ini saldo on-chain. Hasil pool yang belum dibayar ada di web pool.", "This is the on-chain balance. Unpaid pool earnings are on the pool website."),
+                fontSize = 12.sp, color = c.onPrimaryContainer)
+            TextButton({
+                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("address", me))
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://pool.armax-coin.cloud")))
+            }) { Text(t("Salin alamat & buka web pool", "Copy address & open pool site"), color = c.onPrimaryContainer) }
+        }
         if (!Live.running) Text(t("Mulai mining agar node aktif dan saldo diperbarui.", "Start mining to run the node and update balance."), fontSize = 12.sp, color = c.onPrimaryContainer)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

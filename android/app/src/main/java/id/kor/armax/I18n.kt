@@ -117,7 +117,9 @@ private val words = mapOf(
     "Wallet already exists" to Pair("La cartera ya existe", "Кошелёк уже существует"),
     "Invalid seed phrase" to Pair("Frase semilla no válida", "Неверная сид-фраза"),
     "Could not create wallet" to Pair("No se pudo crear la cartera", "Не удалось создать кошелёк"),
-    "Failed" to Pair("Falló", "Сбой")
+    "Failed" to Pair("Falló", "Сбой"),
+    "This is the on-chain balance. Unpaid pool earnings are on the pool website." to Pair("Este es el saldo en cadena. Las ganancias del pool sin pagar están en la web del pool.", "Это баланс в блокчейне. Невыплаченный доход пула смотрите на сайте пула."),
+    "Copy address & open pool site" to Pair("Copiar dirección y abrir el pool", "Скопировать адрес и открыть пул")
 )
 
 fun t(id: String, en: String): String {
