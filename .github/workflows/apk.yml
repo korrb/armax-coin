@@ -9,11 +9,12 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: actions/setup-java@v4
+          cache: false
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -37,7 +38,7 @@ jobs:
             export KEYSTORE_FILE="$RUNNER_TEMP/armax.p12"
           fi
           bash gradlew assembleRelease --no-daemon
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: armax-apk
           path: android/app/build/outputs/apk/release/*.apk
