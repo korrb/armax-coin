@@ -245,11 +245,3 @@ private fun BigBalance(v: String, color: Color) {
     }
 }
 
-@Composable
-private fun BigBalance(v: String, color: Color) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val size = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth / (v.length * 0.62f)).toSp() }
-        Text(v, fontSize = if (size.value > 48f) 48.sp else size, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-            fontWeight = FontWeight.Bold, color = color, maxLines = 1, softWrap = false)
-    }
-}
