@@ -188,7 +188,7 @@ private fun Mark(sizeDp: Int) {
 }
 
 @Composable
-private fun Onboarding(done: () -> Unit) {
+fun Onboarding(done: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val auth = rememberAuth()
