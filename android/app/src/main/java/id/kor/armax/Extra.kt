@@ -154,9 +154,5 @@ fun Profile() {
                 FilterChip(Look.lang == i, { Look.setLang(ctx, i) }, { Text(n) })
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Material You (Android 12+)", Modifier.weight(1f))
-            Switch(Look.dynamic, { Look.setDynamic(ctx, it) })
-        }
     }
 }

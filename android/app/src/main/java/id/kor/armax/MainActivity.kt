@@ -532,15 +532,20 @@ fun Settings() {
                 Tile(name, Look.theme == i, Modifier.weight(1f)) { Look.setTheme(ctx, i) }
             }
         }
+        Text(t("Warna aplikasi", "App color"), style = MaterialTheme.typography.bodySmall)
+        if (Build.VERSION.SDK_INT >= 31) {
+            androidx.compose.material3.FilterChip(Look.dynamic, { Look.setDynamic(ctx, true) }, { Text(t("Ikuti wallpaper", "Match wallpaper")) })
+        }
+        val wallpaper = Look.dynamic && Build.VERSION.SDK_INT >= 31
         Accents.indices.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 row.forEach { i ->
                     Box(
-                        Modifier.size(if (Look.accent == i) 44.dp else 32.dp)
-                            .clip(CircleShape)
-                            .background(Accents[i].first)
-                            .clickable { Look.setAccent(ctx, i) },
-                    )
+                        Modifier.size(44.dp).clip(CircleShape).background(Accents[i].first).clickable { Look.setAccent(ctx, i) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!wallpaper && Look.accent == i) Text("✓", color = Color.Black, fontWeight = FontWeight.Black)
+                    }
                 }
             }
         }

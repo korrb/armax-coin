@@ -104,6 +104,16 @@ private fun HomePage(me: String, go: (String) -> Unit) {
         Text(if (hide) "••••••" else Live.balance ?: "—", fontSize = 36.sp, fontWeight = FontWeight.Black, color = c.onPrimaryContainer)
         Text("tARMX", color = c.onPrimaryContainer)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        var full by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (full) me else me.take(8) + "••••••" + me.takeLast(4),
+                Modifier.weight(1f).clickable { full = !full }, fontSize = 13.sp, color = c.onPrimaryContainer)
+            IconButton({ ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("address", me)) }) {
+                Icon(Icons.Default.ContentCopy, t("Salin alamat", "Copy address"), tint = c.onPrimaryContainer)
+            }
+        }
+        Text(if (full) t("Ketuk alamat untuk menyembunyikan", "Tap address to hide") else t("Ketuk alamat untuk melihat penuh", "Tap address to show in full"),
+            fontSize = 11.sp, color = c.onPrimaryContainer)
         Text("${t("Belum matang", "Immature")}: ${if (hide) "••••" else Live.immature ?: "—"}", fontSize = 12.sp, color = c.onPrimaryContainer)
         if (!Live.running) Text(t("Mulai mining agar node aktif dan saldo diperbarui.", "Start mining to run the node and update balance."), fontSize = 12.sp, color = c.onPrimaryContainer)
     }
@@ -118,7 +128,6 @@ private fun HomePage(me: String, go: (String) -> Unit) {
             }
         }
     }
-    Panel(t("Alamat saya", "My address")) { Address(me) }
     History(me, 3)
     TextButton({ go("history") }) { Text(t("Lihat semua", "See all")) }
     Panel(t("Akun & jaringan", "Account & network")) {

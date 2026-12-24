@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -68,6 +69,7 @@ object Look {
 
     fun setAccent(c: Context, v: Int) {
         accent = v
+        setDynamic(c, false)
         prefs(c).edit().putInt("accent", v).apply()
     }
 }
@@ -86,8 +88,13 @@ fun ArmaxTheme(content: @Composable () -> Unit) {
     val base = if (dark) {
         darkColorScheme(
             primary = pair.first,
+            primaryContainer = lerp(pair.second, Color.Black, 0.2f),
+            onPrimaryContainer = Color.White,
+            tertiaryContainer = lerp(pair.second, Color.Black, 0.55f),
+            onTertiaryContainer = Color.White,
+            onSecondaryContainer = Color.White,
             onPrimary = Color(0xFF111014),
-            secondaryContainer = Color(0xFF27272A),
+            secondaryContainer = lerp(pair.second, Color.Black, 0.4f),
             secondary = Color(0xFF34D399),
             background = Color(0xFF09090B),
             onBackground = Color(0xFFF4F4F5),
@@ -101,8 +108,13 @@ fun ArmaxTheme(content: @Composable () -> Unit) {
     } else {
         lightColorScheme(
             primary = pair.second,
+            primaryContainer = lerp(pair.first, Color.White, 0.6f),
+            onPrimaryContainer = Color(0xFF111014),
+            tertiaryContainer = lerp(pair.first, Color.White, 0.8f),
+            onTertiaryContainer = Color(0xFF111014),
+            onSecondaryContainer = Color(0xFF111014),
             onPrimary = Color.White,
-            secondaryContainer = Color(0xFFF0F0F2),
+            secondaryContainer = lerp(pair.first, Color.White, 0.7f),
             secondary = Color(0xFF047857),
             background = Color(0xFFFAFAFA),
             onBackground = Color(0xFF18181B),
