@@ -1,0 +1,24 @@
+SlopArmax APK signing patch
+
+Changed:
+- android/app/build.gradle.kts
+  * Removes the silent fallback from release signing to the Android debug key.
+  * Requires KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD.
+  * Adds a pre-release validation task.
+- .github/workflows/apk.yml
+  * Restricts distributable APK workflow triggers to android-v* tags or manual dispatch.
+  * Requires signing secrets in a GitHub Environment named release-signing.
+  * Verifies APK signatures and publishes certificate details and SHA-256 checksums.
+- android/RELEASE_SIGNING.md
+  * Documents safe key identification, GitHub secret setup and release verification.
+- README.md
+  * Identifies SlopArmax as a separately maintained community fork.
+  * Adds Android release-signing, verification, network/privacy and testnet-status disclosures.
+  * Clarifies that upstream release credentials do not authenticate this fork's APKs.
+
+Important:
+- No keystore or password is included.
+- Do not create a new key until the signing certificate of any distributed 0.2.0 APK is identified.
+- The workflow requires a GitHub Environment named release-signing and four environment secrets.
+- Check the actual keystore format before using it. This patch keeps PKCS12 to match the previous Gradle configuration.
+- The workflow change stops automatic release APK builds on every push; use a version tag or approved manual dispatch.

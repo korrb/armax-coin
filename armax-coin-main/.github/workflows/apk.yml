@@ -1,0 +1,101 @@
+name: Build signed Android APK
+
+on:
+  # Only version tags create a distributable release APK.
+  push:
+    tags:
+      - "android-v*"
+  # Manual builds are protected by the GitHub Environment below.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build node, miner, wallet
+        run: |
+          set -euo pipefail
+          OUT="$PWD/android/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$OUT"
+          export CGO_ENABLED=1 GOOS=android GOARCH=arm64
+          export CC="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          go build -trimpath -ldflags="-s -w" -o "$OUT/libarmcoind.so" .
+          go build -trimpath -ldflags="-s -w" -o "$OUT/libarmminer.so" ./miner
+          go build -trimpath -ldflags="-s -w" -o "$OUT/libarmwallet.so" ./cli/armwallet
+          go build -trimpath -ldflags="-s -w" -o "$OUT/libarmsend.so" ./cli/armsend
+
+      - name: Configure official release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$KEYSTORE_B64" || { echo "Missing KEYSTORE_B64" >&2; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "Missing KEYSTORE_PASSWORD" >&2; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "Missing KEY_ALIAS" >&2; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "Missing KEY_PASSWORD" >&2; exit 1; }
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/armax-release.p12"
+          test -s "$RUNNER_TEMP/armax-release.p12"
+          {
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/armax-release.p12"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "KEY_ALIAS=$KEY_ALIAS"
+            echo "KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        working-directory: android
+        run: bash gradlew assembleRelease --no-daemon
+
+      - name: Verify APK signature and generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_DIR="android/app/build/outputs/apk/release"
+          shopt -s nullglob
+          APKS=("$APK_DIR"/*.apk)
+          test "${#APKS[@]}" -gt 0 || { echo "No release APK produced" >&2; exit 1; }
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT" || { echo "Android SDK path is unavailable" >&2; exit 1; }
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER" || { echo "apksigner was not found" >&2; exit 1; }
+          for apk in "${APKS[@]}"; do
+            "$APKSIGNER" verify --verbose --print-certs "$apk" | tee "$apk.signature.txt"
+            grep -q "Signer #1 certificate SHA-256 digest" "$apk.signature.txt"
+          done
+          (cd "$APK_DIR" && sha256sum *.apk | tee SHA256SUMS.txt)
+          {
+            echo "### APK verification"
+            echo 'Signature verification: passed'
+            echo 'SHA-256 checksums:'
+            echo '```text'
+            cat "$APK_DIR/SHA256SUMS.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sloparmax-signed-apk
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/apk/release/*.signature.txt
+            android/app/build/outputs/apk/release/SHA256SUMS.txt
+          if-no-files-found: error
