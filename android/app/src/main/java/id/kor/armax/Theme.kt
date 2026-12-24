@@ -1,0 +1,110 @@
+package id.kor.armax
+
+import android.app.Activity
+import android.content.Context
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+
+/** Pasangan warna (terang untuk mode gelap, pekat untuk mode terang dan kartu saldo). */
+val Accents = listOf(
+    Color(0xFFA78BFA) to Color(0xFF6D28D9),
+    Color(0xFFA3E635) to Color(0xFF4D7C0F),
+    Color(0xFFFB923C) to Color(0xFFC2410C),
+    Color(0xFFF472B6) to Color(0xFFBE185D),
+    Color(0xFF60A5FA) to Color(0xFF1D4ED8),
+    Color(0xFF2DD4BF) to Color(0xFF0F766E),
+    Color(0xFFF87171) to Color(0xFFB91C1C),
+    Color(0xFFFACC15) to Color(0xFF854D0E),
+)
+
+object Look {
+    var theme by mutableStateOf(1)
+        private set
+    var accent by mutableStateOf(0)
+        private set
+
+    fun load(c: Context) {
+        theme = prefs(c).getInt("theme", 1)
+        accent = prefs(c).getInt("accent", 0).coerceIn(Accents.indices)
+    }
+
+    fun setTheme(c: Context, v: Int) {
+        theme = v
+        prefs(c).edit().putInt("theme", v).apply()
+    }
+
+    fun setAccent(c: Context, v: Int) {
+        accent = v
+        prefs(c).edit().putInt("accent", v).apply()
+    }
+}
+
+val BigNumberStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 30.sp)
+val MidNumberStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+
+@Composable
+fun ArmaxTheme(content: @Composable () -> Unit) {
+    val dark = when (Look.theme) {
+        1, 3 -> true
+        2 -> false
+        else -> isSystemInDarkTheme()
+    }
+    val pair = Accents[Look.accent]
+    val base = if (dark) {
+        darkColorScheme(
+            primary = pair.first,
+            onPrimary = Color(0xFF111014),
+            secondaryContainer = Color(0xFF27272A),
+            secondary = Color(0xFF34D399),
+            background = Color(0xFF09090B),
+            onBackground = Color(0xFFF4F4F5),
+            surface = Color(0xFF18181B),
+            onSurface = Color(0xFFF4F4F5),
+            surfaceVariant = Color(0xFF27272A),
+            onSurfaceVariant = Color(0xFFA1A1AA),
+            outline = Color(0xFF3F3F46),
+            error = Color(0xFFFB7185),
+        )
+    } else {
+        lightColorScheme(
+            primary = pair.second,
+            onPrimary = Color.White,
+            secondaryContainer = Color(0xFFF0F0F2),
+            secondary = Color(0xFF047857),
+            background = Color(0xFFFAFAFA),
+            onBackground = Color(0xFF18181B),
+            surface = Color.White,
+            onSurface = Color(0xFF18181B),
+            surfaceVariant = Color(0xFFF0F0F2),
+            onSurfaceVariant = Color(0xFF52525B),
+            outline = Color(0xFFD4D4D8),
+            error = Color(0xFFBE123C),
+        )
+    }
+    val colors = if (Look.theme == 3) base.copy(background = Color.Black, surface = Color(0xFF0D0D0F)) else base
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        window.statusBarColor = colors.background.toArgb()
+        window.navigationBarColor = colors.surface.toArgb()
+        val bars = WindowCompat.getInsetsController(window, view)
+        bars.isAppearanceLightStatusBars = !dark
+        bars.isAppearanceLightNavigationBars = !dark
+    }
+    MaterialTheme(colorScheme = colors, content = content)
+}

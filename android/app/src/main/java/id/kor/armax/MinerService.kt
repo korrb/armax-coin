@@ -14,10 +14,10 @@ import android.os.IBinder
 import android.os.PowerManager
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.ServerSocket
 import java.net.URL
 import kotlin.concurrent.thread
 
-private const val RPC = "http://127.0.0.1:19333"
 private const val PAUSE_AT = 45f
 private const val RESUME_AT = 43f
 private const val ONE_THREAD_AT = 42f
@@ -27,6 +27,7 @@ private const val LOW_BATTERY = 15
 class MinerService : Service() {
     @Volatile private var wanted = false
     private var worker: Thread? = null
+    @Volatile private var rpc = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,7 +79,11 @@ class MinerService : Service() {
             p.inputStream.bufferedReader().forEachLine { line ->
                 Live.addLog(line)
                 if (miner) {
-                    rate.find(line)?.let { Live.hashrate = it.groupValues[2] }
+                    rate.find(line)?.let {
+                        val text = it.groupValues[2]
+                        Live.hashrate = text
+                        Live.history = (Live.history + toHs(text)).takeLast(60)
+                    }
                     if ("[OK ACCEPTED]" in line) {
                         Live.blocks = prefs(this).getInt("blocks", 0) + 1
                         prefs(this).edit().putInt("blocks", Live.blocks).apply()
@@ -88,8 +93,17 @@ class MinerService : Service() {
         }
     }
 
+    private fun toHs(s: String): Float {
+        val n = s.substringBefore(' ').toFloatOrNull() ?: 0f
+        return when {
+            s.endsWith("MH/s") -> n * 1_000_000f
+            s.endsWith("kH/s") -> n * 1_000f
+            else -> n
+        }
+    }
+
     private fun get(path: String): JSONObject? = runCatching {
-        val c = URL(RPC + path).openConnection() as HttpURLConnection
+        val c = URL(rpc + path).openConnection() as HttpURLConnection
         c.connectTimeout = 1500
         c.readTimeout = 2500
         try {
@@ -114,7 +128,18 @@ class MinerService : Service() {
             val dir = Bin.dataDir(this).absolutePath
             Live.blocks = prefs(this).getInt("blocks", 0)
             Live.status = "Menyalakan node"
-            node = Bin.builder(this, "armcoind", listOf("-network", "testnet", "-datadir", dir)).start()
+            Live.history = emptyList()
+            Live.startedAt = System.currentTimeMillis()
+            // port RPC acak; RPC dan P2P masuk hanya mendengarkan di HP sendiri
+            val port = ServerSocket(0).use { it.localPort }.toString()
+            rpc = "http://127.0.0.1:$port"
+            node = Bin.builder(
+                this, "armcoind",
+                listOf(
+                    "-network", "testnet", "-datadir", dir,
+                    "-rpcbind", "127.0.0.1", "-rpcport", port, "-p2pbind", "127.0.0.1",
+                ),
+            ).start()
             pipe(node, false)
             while (wanted) {
                 if (!node.isAlive) {
@@ -176,7 +201,7 @@ class MinerService : Service() {
                             listOf(
                                 "-network", "testnet", "-miner", address, "-datadir", dir,
                                 "-threads", target.toString(), "-statsinterval", "5",
-                                "-daemon", RPC,
+                                "-daemon", rpc,
                             ),
                         ).start()
                         pipe(miner, true)

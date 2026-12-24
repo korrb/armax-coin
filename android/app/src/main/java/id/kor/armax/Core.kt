@@ -1,6 +1,7 @@
 package id.kor.armax
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -31,6 +32,8 @@ object Live {
     var temp by mutableStateOf<Float?>(null)
     var blocks by mutableStateOf(0)
     var log by mutableStateOf(listOf<String>())
+    var history by mutableStateOf(listOf<Float>())
+    var startedAt by mutableStateOf(0L)
 
     @Synchronized
     fun addLog(line: String) {
@@ -58,20 +61,33 @@ object Bin {
     }
 }
 
-/** Seed phrase dan kata sandi keystore dienkripsi dengan Android Keystore. */
+/** Seed phrase dienkripsi dengan kunci Android Keystore yang hanya terbuka setelah PIN/sidik jari. */
 object Vault {
-    private const val ALIAS = "armax_vault"
+    private const val ALIAS = "armax_seed"
+    private const val AUTH_SECONDS = 60
+
+    private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    fun destroy() = store().deleteEntry(ALIAS)
 
     private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (store().getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setUserAuthenticationRequired(true)
+        if (Build.VERSION.SDK_INT >= 30) {
+            spec.setUserAuthenticationParameters(
+                AUTH_SECONDS,
+                KeyProperties.AUTH_DEVICE_CREDENTIAL or KeyProperties.AUTH_BIOMETRIC_STRONG,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            spec.setUserAuthenticationValidityDurationSeconds(AUTH_SECONDS)
+        }
         val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        g.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .build(),
-        )
+        g.init(spec.build())
         return g.generateKey()
     }
 
@@ -92,43 +108,50 @@ object Vault {
 fun prefs(c: Context) = c.getSharedPreferences("armax", Context.MODE_PRIVATE)
 
 object Wallet {
-    fun address(c: Context): String? =
-        if (Bin.walletFile(c).exists()) prefs(c).getString("address", null) else null
+    fun address(c: Context): String? = prefs(c).getString("address", null)
 
-    fun phrase(c: Context): String? = prefs(c).getString("phrase", null)?.let { Vault.open(it) }
+    /** Hanya berhasil tepat setelah pengguna memasukkan PIN/sidik jari. */
+    fun phrase(c: Context): String? = runCatching {
+        prefs(c).getString("phrase", null)?.let { Vault.open(it) }
+    }.getOrNull()
 
     /** phrase == null membuat dompet baru, selain itu memulihkan. Mengembalikan pesan error atau null. */
-    fun create(c: Context, phrase: String?): String? = runCatching {
-        check(!Bin.walletFile(c).exists() || prefs(c).getString("address", null) == null) { "Dompet sudah ada" }
-        // file tanpa alamat tersimpan = sisa pembuatan yang gagal
-        Bin.walletFile(c).delete()
-        val pass = Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
-        val mode = if (phrase == null) "-create" else "-restore-interactive"
-        val pb = Bin.builder(c, "armwallet", listOf("-network", "testnet", mode, "-file", Bin.walletFile(c).absolutePath))
-        pb.environment()["ARMX_WALLET_PASSPHRASE"] = pass
-        val p = pb.start()
-        p.outputStream.use { if (phrase != null) it.write((phrase.trim() + "\n").toByteArray()) }
-        val out = p.inputStream.bufferedReader().readText()
-        check(p.waitFor(60, TimeUnit.SECONDS) && p.exitValue() == 0) {
-            out.lineSequence().lastOrNull { it.startsWith("[-]") } ?: "armwallet gagal"
-        }
-        val address = Regex("(?:Wallet|Restored) Address\\s*:\\s*(\\S+)").find(out)?.groupValues?.get(1)
-            ?: error("Alamat tidak terbaca")
-        val words = phrase?.trim()?.replace(Regex("\\s+"), " ")
-            ?: Regex("\"([a-z]+(?: [a-z]+){11,23})\"").find(out)?.groupValues?.get(1)
-            ?: error("Seed phrase tidak terbaca")
-        prefs(c).edit()
-            .putString("address", address)
-            .putString("phrase", Vault.seal(words))
-            .putString("pass", Vault.seal(pass))
-            .putInt("blocks", 0)
-            .apply()
-        null
-    }.getOrElse { it.message ?: it.toString() }
+    fun create(c: Context, phrase: String?): String? {
+        val file = Bin.walletFile(c)
+        return runCatching<String?> {
+            check(address(c) == null) { "Dompet sudah ada" }
+            file.delete()
+            Vault.destroy()
+            // kata sandi sekali pakai: file keystore langsung dihapus setelah alamat dibaca
+            val pass = Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
+            val mode = if (phrase == null) "-create" else "-restore-interactive"
+            val pb = Bin.builder(c, "armwallet", listOf("-network", "testnet", mode, "-file", file.absolutePath))
+            pb.environment()["ARMX_WALLET_PASSPHRASE"] = pass
+            val p = pb.start()
+            val words = phrase?.trim()?.lowercase()?.replace(Regex("\\s+"), " ")
+            p.outputStream.use { if (words != null) it.write((words + "\n").toByteArray()) }
+            val out = p.inputStream.bufferedReader().readText()
+            check(p.waitFor(60, TimeUnit.SECONDS) && p.exitValue() == 0) {
+                if (phrase != null) "Seed phrase tidak valid" else "Gagal membuat dompet"
+            }
+            val address = Regex("(?:Wallet|Restored) Address\\s*:\\s*(\\S+)").find(out)?.groupValues?.get(1)
+                ?: error("Alamat tidak terbaca")
+            val seed = words
+                ?: Regex("\"([a-z]+(?: [a-z]+){11,23})\"").find(out)?.groupValues?.get(1)
+                ?: error("Seed phrase tidak terbaca")
+            prefs(c).edit()
+                .putString("address", address)
+                .putString("phrase", Vault.seal(seed))
+                .putInt("blocks", 0)
+                .apply()
+            null
+        }.getOrElse { it.message ?: "Gagal" }.also { file.delete() }
+    }
 
     fun remove(c: Context) {
         Bin.walletFile(c).delete()
-        prefs(c).edit().remove("address").remove("phrase").remove("pass").remove("blocks").apply()
+        prefs(c).edit().remove("address").remove("phrase").remove("blocks").apply()
+        Vault.destroy()
         Live.balance = null
         Live.immature = null
         Live.blocks = 0
