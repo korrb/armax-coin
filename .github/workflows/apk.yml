@@ -38,7 +38,10 @@ jobs:
             export KEYSTORE_FILE="$RUNNER_TEMP/armax.p12"
           fi
           bash gradlew assembleRelease --no-daemon
+      - name: SHA-256
+        working-directory: android/app/build/outputs/apk/release
+        run: sha256sum *.apk | tee SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: armax-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: android/app/build/outputs/apk/release/*
