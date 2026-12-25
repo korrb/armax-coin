@@ -7,13 +7,38 @@
 **Repository:** [korrb/armax-coin](https://github.com/korrb/armax-coin)  
 **Upstream:** [armaxcoincore/armax-coin](https://github.com/armaxcoincore/armax-coin)
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home.jpg" width="240" alt="SlopArmax Home screen"><br><sub>Home</sub></td>
+    <td align="center"><img src="docs/screenshots/history.jpg" width="240" alt="SlopArmax History screen"><br><sub>History</sub></td>
+    <td align="center"><img src="docs/screenshots/mining.jpg" width="240" alt="SlopArmax Mining screen"><br><sub>Mining</sub></td>
+    <td align="center"><img src="docs/screenshots/network.jpg" width="240" alt="SlopArmax Network screen"><br><sub>Network</sub></td>
+    <td align="center"><img src="docs/screenshots/logs.jpg" width="240" alt="SlopArmax Logs screen"><br><sub>Logs</sub></td>
+  </tr>
+</table>
+
+[Download the latest APK](https://github.com/korrb/armax-coin/releases/latest) — testnet only.
+
 ## SlopArmax Android release and verification
 
 SlopArmax Android builds must be treated as separate artifacts from upstream desktop/node releases. Do not install an APK merely because its filename or app label says SlopArmax. For each public Android release, maintainers should publish: the exact source commit, release version, APK SHA-256 checksum, APK signing-certificate SHA-256 fingerprint, and a link to the successful build workflow. Users should verify the APK signature and compare the fingerprint/checksum against values published through the fork's trusted release page. A checksum alone does not authenticate the publisher.
 
 ### APK signing status
 
-The signing identity used by any previously distributed SlopArmax `0.2.0` APK has **not yet been confirmed** in this repository snapshot. Until maintainers inspect an existing `0.2.0` APK and establish whether users already have it installed, do not generate a replacement signing key or publish a new APK as an in-place update. Android normally requires updates to be signed with the same signing identity as the installed application. See [`android/RELEASE_SIGNING.md`](android/RELEASE_SIGNING.md) for the safe migration and release procedure.
+Latest release: **[SlopArmax 0.4.0](https://github.com/korrb/armax-coin/releases/tag/android-v0.4.0)**
+
+| Item | Value |
+|---|---|
+| Source commit | `53d7126aac0fd135573d2d689247cad0fbf0ff72` |
+| APK SHA-256 | `af764ff6edf32792af9f784d5a79f16b4cd1f22c41d17319475039d5c13a7cd0` |
+| Signing certificate SHA-256 | `5493eb3dad64dc6304b9f7b4278280d23bfb933d2d2801b8256a323577c86906` |
+| Build workflow | [GitHub Actions run](https://github.com/korrb/armax-coin/actions/runs/51719063153) |
+
+Verify a downloaded APK with `apksigner verify --print-certs app-release.apk` and `sha256sum app-release.apk`.
+
+It has not been confirmed that older `0.2.0` APKs were signed with this certificate. If Android refuses to update an older install, **back up your recovery phrase before uninstalling**, because uninstalling deletes the wallet on the device. See [`android/RELEASE_SIGNING.md`](android/RELEASE_SIGNING.md) for the release procedure.
 
 The release build is intended to fail closed when official signing credentials are missing. Debug-signed APKs are for development/testing only and must never be presented as official release APKs. The signing keystore and passwords must never be committed to this repository, included in source ZIPs, or pasted into issues/chats. Store signing credentials in a restricted GitHub Actions Environment and keep secure offline backups.
 
