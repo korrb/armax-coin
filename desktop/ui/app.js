@@ -17,6 +17,7 @@ async function api(path,body){
 function toast(m){const e=$('#toast');e.textContent=m;e.style.display='block';clearTimeout(e.h);e.h=setTimeout(()=>e.style.display='none',5000)}
 
 const coins=a=>{const n=BigInt(Math.trunc(Number(a)||0));return `${n/100000000n}.${String(n%100000000n).padStart(8,'0')}`};
+const own=v=>v==null?'—':coins(v); // RPC balances are in Armoids
 const rate=h=>h>=1e6?(h/1e6).toFixed(2)+' MH/s':h>=1e3?(h/1e3).toFixed(1)+' kH/s':h.toFixed(0)+' H/s';
 const kv=(k,v,h)=>`<div class="kv"><span>${esc(k)}</span><span>${h?'••••':esc(v)}</span></div>`;
 const card=(title,body,cls='')=>`<section class="card ${cls}">${title?`<h2>${esc(title)}</h2>`:''}${body}</section>`;
@@ -48,12 +49,12 @@ function spark(h){
 const PAGES={
 home:{live(){
   const {settings:s,live:l}=S,p=l.pool||{},a=l.account||{},h=s.hide;
-  const big=s.pool?(l.pool?coins(p.pending_balance):'—'):(a.spendable_balance??'—');
+  const big=s.pool?(l.pool?coins(p.pending_balance):'—'):own(a.spendable_balance);
   const hero=`<section class="card hero"><div class="between"><h2>${t(s.pool?'poolBalance':'spendable')}</h2>${iconBtn('hide',h?'eyeOff':'eye',t('hide'))}</div>
     <div><div class="big">${h?'••••••••':esc(big)}</div>tARMX</div><hr>
     <div class="between"><span class="mono small">${esc(s.address)}</span>${iconBtn('copy','copy',t('copy'))}</div>`+
-    kv(t('immature'),s.pool?(l.pool?coins(p.immature_balance):'—'):a.immature_balance??'—',h)+
-    (s.pool?kv(t('paid'),l.pool?coins(p.total_paid):'—',h)+kv(t('inWallet'),a.spendable_balance??'—',h)+kv('Pool 10m',l.pool?rate(p.hashrate_10m||0):'—')+(l.poolError?`<div class="small">${t('poolFail')}</div>`:''):'')+'</section>';
+    kv(t('immature'),s.pool?(l.pool?coins(p.immature_balance):'—'):own(a.immature_balance),h)+
+    (s.pool?kv(t('paid'),l.pool?coins(p.total_paid):'—',h)+kv(t('inWallet'),own(a.spendable_balance),h)+kv('Pool 10m',l.pool?rate(p.hashrate_10m||0):'—')+(l.poolError?`<div class="small">${t('poolFail')}</div>`:''):'')+'</section>';
   const actions=`<div class="actions">${['send','receive','convert','mine'].map(x=>`<button data-act="go" data-arg="${x}"><span>${icon(x)}</span>${esc(t(x))}</button>`).join('')}</div>`;
   return `<div class="grid"><div class="col">${hero}${actions}</div><div class="col">${rewards(5)}${transactions(3)}</div></div>`}},
 history:{live(){

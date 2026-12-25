@@ -105,6 +105,10 @@ class MinerService : Service() {
         }
     }
 
+    // RPC memberi saldo dalam Armoid (1 tARMX = 100.000.000 Armoid)
+    private fun armx(o: JSONObject, key: String) =
+        if (o.has(key)) java.math.BigDecimal.valueOf(o.optLong(key), 8).toPlainString() else null
+
     private fun toHs(s: String): Float {
         val n = s.substringBefore(' ').toFloatOrNull() ?: 0f
         return when {
@@ -172,8 +176,8 @@ class MinerService : Service() {
                     runCatching { org.json.JSONArray(URL("$rpc/history?address=$address&limit=50").readText()) }.getOrNull()?.let { Live.txs = it }
                     get("/balance?address=$address")?.let {
                         Live.acct = it
-                        Live.balance = it.optString("spendable_balance")
-                        Live.immature = it.optString("immature_balance")
+                        Live.balance = armx(it, "spendable_balance")
+                        Live.immature = armx(it, "immature_balance")
                     }
                 } else {
                     Live.synced = false
