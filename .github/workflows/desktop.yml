@@ -1,0 +1,65 @@
+name: Build desktop app
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build packages
+        run: |
+          set -euo pipefail
+          export CGO_ENABLED=0
+          mkdir -p dist
+          for target in windows/amd64 linux/amd64 darwin/arm64 darwin/amd64; do
+            export GOOS=${target%/*} GOARCH=${target#*/}
+            ext=""; if [ "$GOOS" = windows ]; then ext=.exe; fi
+            out="$PWD/build/SlopArmax-$GOOS-$GOARCH"
+            mkdir -p "$out/bin"
+            go build -trimpath -ldflags="-s -w" -o "$out/bin/armcoind$ext" .
+            go build -trimpath -ldflags="-s -w" -o "$out/bin/armminer$ext" ./miner
+            go build -trimpath -ldflags="-s -w" -o "$out/bin/armwallet$ext" ./cli/armwallet
+            go build -trimpath -ldflags="-s -w" -o "$out/bin/armsend$ext" ./cli/armsend
+            (cd desktop && go vet . && go build -trimpath -ldflags="-s -w" -o "$out/SlopArmax$ext" .)
+            cp LICENSE "$out/"
+            (cd build && zip -qr "../dist/SlopArmax-$GOOS-$GOARCH.zip" "SlopArmax-$GOOS-$GOARCH")
+          done
+          (cd dist && sha256sum *.zip > SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sloparmax-desktop
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sloparmax-desktop
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --latest=false \
+            --title "SlopArmax Desktop ${GITHUB_REF_NAME#desktop-v}" \
+            --notes "Testnet only. tARMX has no monetary value. Unzip and run SlopArmax."

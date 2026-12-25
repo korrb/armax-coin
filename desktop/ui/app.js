@@ -1,0 +1,189 @@
+'use strict';
+const ACCENTS=[['#a78bfa','#6d28d9'],['#a3e635','#4d7c0f'],['#fb923c','#c2410c'],['#f472b6','#be185d'],['#60a5fa','#1d4ed8'],['#2dd4bf','#0f766e'],['#f87171','#b91c1c'],['#facc15','#854d0e']];
+if(location.hash.length>1){sessionStorage.t=location.hash.slice(1);history.replaceState(null,'','/')}
+let S=null,page='home',filter='all',seed='',banner=true,shown='';
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const t=k=>{let l=S?.settings.lang;if(!LANGS.includes(l))l=navigator.language.slice(0,2);const i=LANGS.indexOf(l);return WORDS[k]?.[i<0?1:i]??k};
+async function api(path,body){
+  const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{'X-Token':sessionStorage.t||''},body:body&&JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||r.statusText||'error');
+  return j;
+}
+function toast(m){const e=$('#toast');e.textContent=m;e.style.display='block';clearTimeout(e.h);e.h=setTimeout(()=>e.style.display='none',5000)}
+
+const coins=a=>{const n=BigInt(Math.trunc(Number(a)||0));return `${n/100000000n}.${String(n%100000000n).padStart(8,'0')}`};
+const rate=h=>h>=1e6?(h/1e6).toFixed(2)+' MH/s':h>=1e3?(h/1e3).toFixed(1)+' kH/s':h.toFixed(0)+' H/s';
+const kv=(k,v,h)=>`<div class="kv"><span>${esc(k)}</span><span>${h?'••••':esc(v)}</span></div>`;
+const card=(title,body,cls='')=>`<section class="card ${cls}">${title?`<h2>${esc(title)}</h2>`:''}${body}</section>`;
+const btn=(act,label,cls='',arg='',off=false)=>`<button class="${cls}" data-act="${act}" data-arg="${esc(arg)}" ${off?'disabled':''}>${esc(label)}</button>`;
+const input=(id,label,value='',type='text',off=false)=>`<label>${esc(label)}<input id="${id}" type="${type}" value="${esc(value)}" autocomplete="off" spellcheck="false" ${off?'disabled':''}></label>`;
+const stamp=s=>new Date(s*1000).toLocaleString();
+
+function rewards(max){
+  const p=S.live.pool;if(!S.settings.pool||!p)return '';
+  const list=[...(p.block_rewards||[])].sort((a,b)=>b.height-a.height).slice(0,max);
+  if(!list.length)return card(t('rewards'),t('noRewards'));
+  return card(t('rewards'),list.map(r=>{
+    const state=r.orphaned?t('orphan'):r.mature?t('mature'):`${t('maturing')} ${r.confirmations}/${p.coinbase_maturity||10}`;
+    return kv('⛏ #'+r.height,(r.orphaned?'':'+')+coins(r.reward)+' tARMX')+`<div class="small ${r.orphaned?'err':'accent'}">${esc(state)}</div>`}).join(''));
+}
+function transactions(max){
+  const me=S.settings.address;
+  const rows=(S.live.txs||[]).map(r=>({r,x:r.tx||{},k:r.tx?.sender===me?'sent':!String(r.tx?.sender||'').startsWith('armx1')?'mined':'received'}))
+    .filter(o=>filter==='all'||o.k===filter).sort((a,b)=>b.r.timestamp-a.r.timestamp).slice(0,max);
+  return card(t('txs'),rows.length?rows.map(({r,x,k})=>kv(k==='sent'?'↑ '+t('sent'):k==='received'?'↓ '+t('received'):'⚡ Mined',coins(x.amount)+' tARMX')+`<div class="small">${esc(stamp(r.timestamp))} • ${esc(r.status)}</div>`).join(''):t('noTxs'));
+}
+function spark(h){
+  if(h.length<2)return '<svg class="spark"></svg>';
+  const top=Math.max(...h,1);
+  return `<svg class="spark" viewBox="0 0 100 50" preserveAspectRatio="none"><polyline fill="none" stroke="var(--a)" stroke-width="2" vector-effect="non-scaling-stroke" points="${h.map((v,i)=>`${i*100/(h.length-1)},${48-v/top*46}`).join(' ')}"/></svg>`;
+}
+
+// Each page has live(), redrawn every 2 s, and optionally form(), drawn once so typing is not lost.
+const PAGES={
+home:{live(){
+  const {settings:s,live:l}=S,p=l.pool||{},a=l.account||{},h=s.hide;
+  const big=s.pool?(l.pool?coins(p.pending_balance):'—'):(a.spendable_balance??'—');
+  return `<div class="grid"><div class="col">${card(s.pool?t('poolBalance'):t('spendable'),
+    `<div class="big">${h?'••••••••':esc(big)}</div><div>tARMX</div><div class="mono small">${esc(s.address)}</div>`+
+    kv(t('immature'),s.pool?(l.pool?coins(p.immature_balance):'—'):a.immature_balance??'—',h)+
+    (s.pool?kv(t('paid'),l.pool?coins(p.total_paid):'—',h)+kv(t('inWallet'),a.spendable_balance??'—',h)+kv('Pool 10m',l.pool?rate(p.hashrate_10m||0):'—')+(l.poolError?`<div class="small">${t('poolFail')}</div>`:''):'')+
+    `<div class="row">${btn('copy',t('copy'))}${btn('hide',t('hide'))}</div>`,'hero')}
+    <div class="row">${['send','receive','convert','mine'].map(x=>btn('go',t(x),x==='send'?'main':'',x)).join('')}</div></div>
+    <div class="col">${rewards(5)}${transactions(3)}</div></div>`}},
+history:{live(){
+  const p=S.live.pool;
+  const sum=S.settings.pool&&p?card(t('summary'),kv(t('unpaid'),coins(p.pending_balance)+' tARMX')+kv(t('paid'),coins(p.total_paid)+' tARMX')+kv(t('nextBlock'),coins(p.estimated_reward)+' tARMX')+kv(t('roundShare'),(p.round_share_pct||0).toFixed(2)+'%')+['10m','1h','24h'].map(w=>kv('Hashrate '+w,rate(p['hashrate_'+w]||0))).join('')+kv(t('shares'),`${p.valid_shares||0} / ${p.invalid_shares||0}`)+kv(t('workers'),p.active_workers||0)+`<div class="small">${t('updated')} ${esc(new Date(S.live.poolAt*1000).toLocaleTimeString())}</div>`):'';
+  const chips=`<div class="row" style="margin-bottom:16px">${['all','received','sent','mined','pool'].map(f=>btn('filter',f==='mined'?'Mined':f==='pool'?'Pool':t(f),filter===f?'on':'',f)).join('')}</div>`;
+  return chips+`<div class="grid">${sum?`<div class="col">${sum}</div>`:''}<div class="col">${filter==='all'||filter==='pool'?rewards(50):''}${filter==='pool'?'':transactions(50)}</div></div>`}},
+mine:{live(){
+  const {settings:s,live:l}=S;
+  const secs=Math.max(0,Math.floor(Date.now()/1000-l.started)),hms=[secs/3600,secs/60%60,secs%60].map(v=>String(Math.floor(v)).padStart(2,'0')).join(':');
+  const orb=`<div class="orb ${l.running?'run':''}" data-act="toggle" role="button" tabindex="0"><b>${l.running?(l.hashrate?rate(l.hashrate).split(' ')[0]:'-'):'▶'}</b>${l.running&&l.hashrate?`<span>${rate(l.hashrate).split(' ')[1]}</span>`:''}<span class="small">${t(l.running?'stop':'start')}</span></div>`+(l.running?`<div class="small" style="text-align:center">${t('running')} ${hms}</div>`:'');
+  const stats=card('Mining',`<b class="accent">${t(l.status)}</b>${spark(l.history||[])}<div class="row" style="justify-content:space-between"><span>Thread <b>${l.threads}</b></span><span>${s.pool?'Share':t('blocks')} <b>${s.pool?l.shares:s.blocks}</b></span></div>`);
+  const threads=card(t('threads'),`<div class="row">${Array.from({length:S.cpus},(_,i)=>btn('threads',String(i+1),s.threads===i+1?'on':'',i+1)).join('')}</div>${s.threads>4?`<div class="small err">${t('hot')}</div>`:''}`);
+  return `<div class="grid"><div class="col">${orb}${stats}</div><div class="col">${threads}</div></div>`},
+ form(){
+  const s=S.settings,off=S.live.running;
+  return card(t('poolSet'),`<div class="row">${btn('set','Pool',s.pool?'on':'','pool=true',off)}${btn('set','Solo',s.pool?'':'on','pool=false',off)}</div>`+
+    (s.pool?input('poolUrl','Endpoint',s.poolUrl,'text',off)+input('worker','Worker ID',s.worker,'text',off)+input('poolPass','Pool pass',s.poolPass,'text',off):'<div class="row">'+btn('set',t('noDelay'),s.noDelay?'on':'','noDelay='+!s.noDelay,off)+'</div>')+
+    (off?`<div class="small">${t('locked')}</div>`:''))}},
+net:{live(){
+  const s=S.live.stats||{},h=s.height||0,left=1050000-h%1050000,v=k=>s[k]??'—';
+  return `<div class="grid">${card((S.live.synced?'● '+t('synced'):'○ '+t('notSynced')),kv('Network','ARMX-TESTNET-1')+kv(t('height'),'#'+h)+kv(t('difficulty'),v('difficulty_formatted'))+kv('Hashrate',v('network_hashrate_formatted'))+kv('Algo',v('pow_algo_name'))+kv('Mempool',v('mempool_size'))+kv('Target','120 s / block'))}
+  <div class="col">${card('Supply',kv(t('circulating'),v('circulating_supply')+' tARMX')+kv('Max cap','126,000,000'))}${card('Halving',kv(t('reward'),v('block_reward')+' tARMX')+kv(t('toHalving'),left))}${card('P2P',kv(t('activePeers'),v('peers_active'))+kv('Known',v('peers_known')))}</div></div>
+  <a class="accent" href="https://testnet.explorer.armax-coin.cloud/explorer" target="_blank" rel="noreferrer">Armaxcoin Explorer ↗</a>`}},
+logs:{live(){return card(t('logs'),`<pre>${esc((S.live.logs||[]).join('\n'))}</pre>`)}},
+send:{form(){return card(t('send'),input('to',t('recipient'))+input('amount',t('amount'))+input('pw',t('password'),'','password')+`<div class="row">${btn('send',t('send'),'main')}</div><div class="small">${t('sendNote')}</div>`)}},
+receive:{form(){return card(t('receive'),`<div class="mono">${esc(S.settings.address)}</div><div class="row">${btn('copy',t('copy'),'main')}</div>`)}},
+convert:{form(){return card(t('convert'),t('soon'))}},
+settings:{form(){
+  const s=S.settings;
+  const pick=(key,opts)=>`<div class="row">${opts.map(([v,n])=>btn('set',n,String(s[key])===v?'on':'',key+'='+v)).join('')}</div>`;
+  return `<div class="grid"><div class="col">
+  ${card(t('profile'),input('name',t('name'),s.name)+`<div class="mono small">${esc(s.address)}</div>`)}
+  ${card(t('language'),pick('lang',[['system',t('system')],['en','English'],['es','Español'],['ru','Русский'],['id','Indonesia']]))}
+  ${card(t('theme'),pick('theme',[['system',t('system')],['dark',t('dark')],['light',t('light')],['amoled','AMOLED']])+`<label>${t('color')}</label><div class="row">${ACCENTS.map((c,i)=>`<button class="swatch" style="background:${c[0]}" data-act="set" data-arg="accent=${i}" aria-label="${i+1}">${s.accent===i?'✓':''}</button>`).join('')}</div>`)}
+  </div><div class="col">
+  ${card(t('security'),input('pw',t('password'),'','password')+`<div class="row">${btn('seed',t('showSeed'))}${btn('remove',t('remove'),'','',S.live.running)}</div>`+(seed?words(seed)+`<div class="row">${btn('closeSeed',t('hideSeed'))}</div>`:''))}
+  ${card(t('credits'),person('armaxcoincore',t('original'))+person('korrb',t('maker')))}
+  <div class="row">${btn('quit',t('quit'))}</div></div></div>`}},
+};
+const words=s=>`<ol class="seed mono">${s.split(' ').map(w=>`<li>${esc(w)}</li>`).join('')}</ol>`;
+function person(login,role){
+  let c={};try{c=JSON.parse(localStorage.getItem('credit_'+login))||{}}catch{}
+  return `<div class="person">${c.photo?`<img src="${esc(c.photo)}" alt="">`:'<i></i>'}<div><b>${esc(c.name||login)}</b><div class="small">${esc(role)}</div></div></div>`;
+}
+async function refreshCredits(){
+  let changed=false;
+  for(const login of ['armaxcoincore','korrb']){try{
+    const u=await (await fetch('https://api.github.com/users/'+login)).json();
+    if(!u.avatar_url)continue;
+    const next=JSON.stringify({name:u.name||login,photo:u.avatar_url});
+    if(localStorage.getItem('credit_'+login)!==next){localStorage.setItem('credit_'+login,next);changed=true}
+  }catch{}}
+  if(changed&&page==='settings')render();
+}
+
+function paint(){
+  const s=S.settings,c=ACCENTS[s.accent]||ACCENTS[2];
+  const light=s.theme==='light'||(s.theme==='system'&&matchMedia('(prefers-color-scheme: light)').matches);
+  document.body.className=light?'light':s.theme==='amoled'?'amoled':'';
+  document.documentElement.style.setProperty('--a',c[light?1:0]);
+  document.documentElement.style.setProperty('--a2',c[1]);
+}
+function welcome(mode){
+  shown='welcome';
+  const body=!mode?`<div class="row">${btn('welcome',t('create'),'main','create')}${btn('welcome',t('restore'),'','restore')}</div>`:
+    (mode==='restore'?input('phrase',t('phrase')):'')+input('p1',t('newPass'),'','password')+input('p2',t('again'),'','password')+`<div class="row">${btn('wallet',t(mode),'main',mode)}${btn('welcome','←')}</div>`;
+  $('#app').innerHTML=`<div class="welcome">${card('SlopArmax',`<div class="small">${t('banner')}</div>`+body)}</div>`;
+}
+function render(){
+  paint();
+  if(seed&&page!=='settings')seed='';
+  const tabs=['home','history','mine','net','logs'];
+  const P=PAGES[page];
+  $('#app').innerHTML=(banner?`<div class="banner">${t('banner')}${btn('banner','✕')}</div>`:'')+
+    `<div class="shell"><nav><h1>Ⓐ SlopArmax</h1>${tabs.map(x=>btn('go',t(x),page===x?'on':'',x)).join('')}${btn('go','⚙ '+t('settings'),'end '+(page==='settings'?'on':''),'settings')}</nav>
+    <main><div id="live">${P.live?P.live():''}</div><div id="form">${P.form?P.form():''}</div></main></div>`;
+  shown=page+S.live.running;
+}
+let timer;
+async function tick(){
+  clearTimeout(timer);
+  try{
+    S=await api('state');
+    if(!S.settings.address){if(shown!=='welcome'&&!seed){paint();welcome()}}
+    else if(seed&&shown==='welcome'){/* new phrase is on screen */}
+    else if(shown!==page+S.live.running){
+      // keep a half-typed form when only the mining state changed
+      if(shown.startsWith(page)&&document.activeElement?.tagName==='INPUT')$('#live').innerHTML=PAGES[page].live?.()||'';
+      else render();
+    }else if(PAGES[page].live&&!String(getSelection()))$('#live').innerHTML=PAGES[page].live();
+  }catch(e){toast(S?e.message:t('closed'))}
+  timer=setTimeout(tick,2000);
+}
+
+const ACTIONS={
+  go:a=>{page=a;scrollTo(0,0);render();if(a==='settings')refreshCredits()},
+  banner:()=>{banner=false;render()},
+  filter:a=>{filter=a;render()},
+  copy:async()=>{await navigator.clipboard.writeText(S.settings.address);toast(t('copied'))},
+  hide:async()=>{await api('settings',{hide:String(!S.settings.hide)});shown='';await tick()},
+  set:async a=>{const [k,...v]=a.split('=');await api('settings',{[k]:v.join('=')});S=await api('state');render()},
+  threads:async a=>{await api('settings',{threads:a});await tick()},
+  toggle:async()=>{await api(S.live.running?'stop':'start',{});await tick()},
+  welcome:a=>welcome(a),
+  wallet:async(mode,el)=>{
+    const password=$('#p1').value;
+    if(password!==$('#p2').value)throw new Error(t('mismatch'));
+    el.disabled=true;
+    try{
+      const r=await api('wallet',{password,phrase:mode==='restore'?$('#phrase').value:''});
+      if(r.seed){seed=r.seed;$('#app').innerHTML=`<div class="welcome">${card(t('phrase'),`<div class="err">${t('writeDown')}</div>${words(seed)}<div class="row">${btn('done',t('saved'),'main')}</div>`)}</div>`;return}
+      shown='';await tick();
+    }finally{el.disabled=false}
+  },
+  done:async()=>{seed='';shown='';await tick()},
+  send:async(_,el)=>{
+    el.disabled=true;
+    try{const r=await api('send',{to:$('#to').value,amount:$('#amount').value,password:$('#pw').value});$('#pw').value='';$('#amount').value='';toast('TXID '+r.txid)}
+    finally{el.disabled=false}
+  },
+  seed:async()=>{seed=(await api('seed',{password:$('#pw').value})).seed;render()},
+  closeSeed:()=>{seed='';render()},
+  remove:async()=>{const password=$('#pw').value;if(!confirm(t('removeAsk')))return;await api('remove',{password});page='home';shown='';await tick()},
+  quit:async()=>{await api('quit',{});clearTimeout(timer);$('#app').innerHTML=`<div class="welcome">${card('SlopArmax',t('bye'))}</div>`},
+};
+document.addEventListener('click',async e=>{
+  const el=e.target.closest('[data-act]');if(!el)return;
+  try{await ACTIONS[el.dataset.act](el.dataset.arg,el)}catch(err){toast(err.message)}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('orb'))e.target.click()});
+document.addEventListener('change',async e=>{
+  if(!['name','poolUrl','worker','poolPass'].includes(e.target.id))return;
+  try{await api('settings',{[e.target.id]:e.target.value})}catch(err){toast(err.message)}
+});
+tick();
