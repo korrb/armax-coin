@@ -21,22 +21,31 @@
 
 [Download the latest APK](https://github.com/korrb/armax-coin/releases/latest) — testnet only.
 
+## SlopArmax Desktop (Windows, Linux, macOS)
+
+The desktop app has the same features and look as the Android app. It runs locally and opens in your browser.
+
+1. Download the zip for your system from [Releases](https://github.com/korrb/armax-coin/releases) (tags `desktop-v*`): `windows-amd64`, `linux-amd64`, `darwin-arm64` (Apple Silicon) or `darwin-amd64` (Intel Mac). `amd64` covers both Intel and AMD.
+2. Extract the **whole** zip. The `bin` folder must stay next to the program.
+3. Run `SlopArmax` and keep its window open while using it.
+
+The wallet password needs at least 12 characters. The desktop app does not monitor temperature. The builds are not code-signed, so your system or antivirus may warn you.
+
 ## SlopArmax Android release and verification
 
 SlopArmax Android builds must be treated as separate artifacts from upstream desktop/node releases. Do not install an APK merely because its filename or app label says SlopArmax. For each public Android release, maintainers should publish: the exact source commit, release version, APK SHA-256 checksum, APK signing-certificate SHA-256 fingerprint, and a link to the successful build workflow. Users should verify the APK signature and compare the fingerprint/checksum against values published through the fork's trusted release page. A checksum alone does not authenticate the publisher.
 
 ### APK signing status
 
-Latest release: **[SlopArmax 0.4.0](https://github.com/korrb/armax-coin/releases/tag/android-v0.4.0)**
+Get the APK from the **[latest release](https://github.com/korrb/armax-coin/releases/latest)**. Each release lists its source commit and ships `SHA256SUMS.txt`.
 
-| Item | Value |
-|---|---|
-| Source commit | `53d7126aac0fd135573d2d689247cad0fbf0ff72` |
-| APK SHA-256 | `af764ff6edf32792af9f784d5a79f16b4cd1f22c41d17319475039d5c13a7cd0` |
-| Signing certificate SHA-256 | `5493eb3dad64dc6304b9f7b4278280d23bfb933d2d2801b8256a323577c86906` |
-| Build workflow | [GitHub Actions run](https://github.com/korrb/armax-coin/actions/runs/51719063153) |
+All releases since 0.4.0 are signed with this certificate (SHA-256):
 
-Verify a downloaded APK with `apksigner verify --print-certs app-release.apk` and `sha256sum app-release.apk`.
+```text
+5493eb3dad64dc6304b9f7b4278280d23bfb933d2d2801b8256a323577c86906
+```
+
+Verify a downloaded APK with `apksigner verify --print-certs <file>.apk` and compare `sha256sum <file>.apk` with `SHA256SUMS.txt`.
 
 It has not been confirmed that older `0.2.0` APKs were signed with this certificate. If Android refuses to update an older install, **back up your recovery phrase before uninstalling**, because uninstalling deletes the wallet on the device. See [`android/RELEASE_SIGNING.md`](android/RELEASE_SIGNING.md) for the release procedure.
 
