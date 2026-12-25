@@ -1,0 +1,61 @@
+name: Release SlopArmax (Android and desktop)
+
+on:
+  push:
+    tags:
+      - "sloparmax-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag must match the Android versionName
+        run: |
+          set -euo pipefail
+          want="${GITHUB_REF_NAME#sloparmax-v}"
+          grep -qF "versionName = \"$want\"" android/app/build.gradle.kts || {
+            echo "Tag says $want, but android/app/build.gradle.kts has another versionName" >&2; exit 1; }
+
+  android:
+    needs: check
+    uses: ./.github/workflows/apk.yml
+    secrets: inherit
+
+  desktop:
+    needs: check
+    # desktop.yml declares a job with write access (skipped here), so it must be granted
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+
+  release:
+    needs: [android, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sloparmax-signed-apk
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: sloparmax-desktop
+          path: desktop
+      - name: Publish one release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#sloparmax-v}"
+          mkdir out
+          cp apk/app-release.apk "out/SlopArmax-$version-android.apk"
+          cp desktop/*.zip out/
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --latest \
+            --title "SlopArmax $version" \
+            --notes "Testnet only. tARMX has no monetary value. Android: install the APK. Desktop: extract the whole zip, then run SlopArmax."

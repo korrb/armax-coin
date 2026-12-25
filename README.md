@@ -25,7 +25,7 @@
 
 The desktop app has the same features and look as the Android app. It runs locally and opens in your browser.
 
-1. Download the zip for your system from [Releases](https://github.com/korrb/armax-coin/releases) (tags `desktop-v*`): `windows-amd64`, `linux-amd64`, `darwin-arm64` (Apple Silicon) or `darwin-amd64` (Intel Mac). `amd64` covers both Intel and AMD.
+1. Download the zip for your system from the [latest release](https://github.com/korrb/armax-coin/releases/latest): `windows-amd64`, `linux-amd64`, `darwin-arm64` (Apple Silicon) or `darwin-amd64` (Intel Mac). `amd64` covers both Intel and AMD.
 2. Extract the **whole** zip. The `bin` folder must stay next to the program.
 3. Run `SlopArmax` and keep its window open while using it.
 
