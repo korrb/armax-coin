@@ -89,7 +89,7 @@ func newApp() (*App, error) {
 	}
 	a := &App{dir: dir, binDir: filepath.Join(filepath.Dir(exe), "bin")}
 	a.set = Settings{Theme: "dark", Accent: 2, Lang: "system", Pool: true, PoolURL: defaultPool,
-		Worker: "desktop", PoolPw: "x", Threads: min(max(runtime.NumCPU()/2, 1), 4)}
+		Worker: "desktop", PoolPw: "x", Threads: max(runtime.NumCPU()/2, 1)}
 	if b, err := os.ReadFile(a.path("settings.json")); err == nil {
 		if err := json.Unmarshal(b, &a.set); err != nil {
 			return nil, errors.New("settings.json is damaged: " + err.Error())

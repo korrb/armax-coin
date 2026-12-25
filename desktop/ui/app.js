@@ -2,6 +2,9 @@
 const ACCENTS=[['#a78bfa','#6d28d9'],['#a3e635','#4d7c0f'],['#fb923c','#c2410c'],['#f472b6','#be185d'],['#60a5fa','#1d4ed8'],['#2dd4bf','#0f766e'],['#f87171','#b91c1c'],['#facc15','#854d0e']];
 if(location.hash.length>1){sessionStorage.t=location.hash.slice(1);history.replaceState(null,'','/')}
 let S=null,page='home',filter='all',seed='',banner=true,shown='';
+const ICON={home:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',history:'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l4 2',mine:'M13 2L5 14h6l-1 8 9-13h-6z',net:'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',logs:'M3 4h18v16H3zM7 9l3 3-3 3M13 15h4',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6h4V4zM6 14v6h4v-6z',send:'M12 20V5M5 12l7-7 7 7',receive:'M12 4v15M5 12l7 7 7-7',convert:'M4 8h14l-4-4M20 16H6l4 4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',eyeOff:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16'};
+const icon=n=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
+const iconBtn=(act,name,label)=>`<button class="icon" data-act="${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name)}</button>`;
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const t=k=>{let l=S?.settings.lang;if(!LANGS.includes(l))l=navigator.language.slice(0,2);const i=LANGS.indexOf(l);return WORDS[k]?.[i<0?1:i]??k};
@@ -46,13 +49,13 @@ const PAGES={
 home:{live(){
   const {settings:s,live:l}=S,p=l.pool||{},a=l.account||{},h=s.hide;
   const big=s.pool?(l.pool?coins(p.pending_balance):'—'):(a.spendable_balance??'—');
-  return `<div class="grid"><div class="col">${card(s.pool?t('poolBalance'):t('spendable'),
-    `<div class="big">${h?'••••••••':esc(big)}</div><div>tARMX</div><div class="mono small">${esc(s.address)}</div>`+
+  const hero=`<section class="card hero"><div class="between"><h2>${t(s.pool?'poolBalance':'spendable')}</h2>${iconBtn('hide',h?'eyeOff':'eye',t('hide'))}</div>
+    <div><div class="big">${h?'••••••••':esc(big)}</div>tARMX</div><hr>
+    <div class="between"><span class="mono small">${esc(s.address)}</span>${iconBtn('copy','copy',t('copy'))}</div>`+
     kv(t('immature'),s.pool?(l.pool?coins(p.immature_balance):'—'):a.immature_balance??'—',h)+
-    (s.pool?kv(t('paid'),l.pool?coins(p.total_paid):'—',h)+kv(t('inWallet'),a.spendable_balance??'—',h)+kv('Pool 10m',l.pool?rate(p.hashrate_10m||0):'—')+(l.poolError?`<div class="small">${t('poolFail')}</div>`:''):'')+
-    `<div class="row">${btn('copy',t('copy'))}${btn('hide',t('hide'))}</div>`,'hero')}
-    <div class="row">${['send','receive','convert','mine'].map(x=>btn('go',t(x),x==='send'?'main':'',x)).join('')}</div></div>
-    <div class="col">${rewards(5)}${transactions(3)}</div></div>`}},
+    (s.pool?kv(t('paid'),l.pool?coins(p.total_paid):'—',h)+kv(t('inWallet'),a.spendable_balance??'—',h)+kv('Pool 10m',l.pool?rate(p.hashrate_10m||0):'—')+(l.poolError?`<div class="small">${t('poolFail')}</div>`:''):'')+'</section>';
+  const actions=`<div class="actions">${['send','receive','convert','mine'].map(x=>`<button data-act="go" data-arg="${x}"><span>${icon(x)}</span>${esc(t(x))}</button>`).join('')}</div>`;
+  return `<div class="grid"><div class="col">${hero}${actions}</div><div class="col">${rewards(5)}${transactions(3)}</div></div>`}},
 history:{live(){
   const p=S.live.pool;
   const sum=S.settings.pool&&p?card(t('summary'),kv(t('unpaid'),coins(p.pending_balance)+' tARMX')+kv(t('paid'),coins(p.total_paid)+' tARMX')+kv(t('nextBlock'),coins(p.estimated_reward)+' tARMX')+kv(t('roundShare'),(p.round_share_pct||0).toFixed(2)+'%')+['10m','1h','24h'].map(w=>kv('Hashrate '+w,rate(p['hashrate_'+w]||0))).join('')+kv(t('shares'),`${p.valid_shares||0} / ${p.invalid_shares||0}`)+kv(t('workers'),p.active_workers||0)+`<div class="small">${t('updated')} ${esc(new Date(S.live.poolAt*1000).toLocaleTimeString())}</div>`):'';
@@ -63,11 +66,13 @@ mine:{live(){
   const secs=Math.max(0,Math.floor(Date.now()/1000-l.started)),hms=[secs/3600,secs/60%60,secs%60].map(v=>String(Math.floor(v)).padStart(2,'0')).join(':');
   const orb=`<div class="orb ${l.running?'run':''}" data-act="toggle" role="button" tabindex="0"><b>${l.running?(l.hashrate?rate(l.hashrate).split(' ')[0]:'-'):'▶'}</b>${l.running&&l.hashrate?`<span>${rate(l.hashrate).split(' ')[1]}</span>`:''}<span class="small">${t(l.running?'stop':'start')}</span></div>`+(l.running?`<div class="small" style="text-align:center">${t('running')} ${hms}</div>`:'');
   const stats=card('Mining',`<b class="accent">${t(l.status)}</b>${spark(l.history||[])}<div class="row" style="justify-content:space-between"><span>Thread <b>${l.threads}</b></span><span>${s.pool?'Share':t('blocks')} <b>${s.pool?l.shares:s.blocks}</b></span></div>`);
-  const threads=card(t('threads'),`<div class="row">${Array.from({length:S.cpus},(_,i)=>btn('threads',String(i+1),s.threads===i+1?'on':'',i+1)).join('')}</div>${s.threads>4?`<div class="small err">${t('hot')}</div>`:''}`);
-  return `<div class="grid"><div class="col">${orb}${stats}</div><div class="col">${threads}</div></div>`},
+  return `<div class="grid"><div class="col">${orb}</div><div class="col">${stats}</div></div>`},
  form(){
-  const s=S.settings,off=S.live.running;
-  return card(t('poolSet'),`<div class="row">${btn('set','Pool',s.pool?'on':'','pool=true',off)}${btn('set','Solo',s.pool?'':'on','pool=false',off)}</div>`+
+  const s=S.settings,off=S.live.running,n=S.cpus;
+  const presets=[['eco',Math.max(1,Math.round(n/4))],['balanced',Math.max(1,Math.round(n/2))],['high',Math.max(1,n-1)],['max',n]];
+  const threads=card(t('threads'),`<div class="between"><b class="count"><span id="tn">${s.threads}</span> / ${n}</b><div class="row">${presets.map(([k,v])=>btn('threads',`${t(k)} (${v})`,s.threads===v?'on':'',v)).join('')}</div></div>
+    <input id="threads" type="range" min="1" max="${n}" value="${s.threads}" aria-label="${esc(t('threads'))}">${s.threads>=n&&n>1?`<div class="small err">${t('hot')}</div>`:''}`);
+  return threads+card(t('poolSet'),`<div class="row">${btn('set','Pool',s.pool?'on':'','pool=true',off)}${btn('set','Solo',s.pool?'':'on','pool=false',off)}</div>`+
     (s.pool?input('poolUrl','Endpoint',s.poolUrl,'text',off)+input('worker','Worker ID',s.worker,'text',off)+input('poolPass','Pool pass',s.poolPass,'text',off):'<div class="row">'+btn('set',t('noDelay'),s.noDelay?'on':'','noDelay='+!s.noDelay,off)+'</div>')+
     (off?`<div class="small">${t('locked')}</div>`:''))}},
 net:{live(){
@@ -125,8 +130,9 @@ function render(){
   if(seed&&page!=='settings')seed='';
   const tabs=['home','history','mine','net','logs'];
   const P=PAGES[page];
+  const navBtn=(x,cls='')=>`<button class="${cls}${page===x?'on':''}" data-act="go" data-arg="${x}">${icon(x)}${esc(t(x))}</button>`;
   $('#app').innerHTML=(banner?`<div class="banner">${t('banner')}${btn('banner','✕')}</div>`:'')+
-    `<div class="shell"><nav><h1>Ⓐ SlopArmax</h1>${tabs.map(x=>btn('go',t(x),page===x?'on':'',x)).join('')}${btn('go','⚙ '+t('settings'),'end '+(page==='settings'?'on':''),'settings')}</nav>
+    `<div class="shell"><nav><h1>Ⓐ SlopArmax</h1>${tabs.map(x=>navBtn(x)).join('')}${navBtn('settings','end ')}</nav>
     <main><div id="live">${P.live?P.live():''}</div><div id="form">${P.form?P.form():''}</div></main></div>`;
   shown=page+S.live.running;
 }
@@ -153,7 +159,7 @@ const ACTIONS={
   copy:async()=>{await navigator.clipboard.writeText(S.settings.address);toast(t('copied'))},
   hide:async()=>{await api('settings',{hide:String(!S.settings.hide)});shown='';await tick()},
   set:async a=>{const [k,...v]=a.split('=');await api('settings',{[k]:v.join('=')});S=await api('state');render()},
-  threads:async a=>{await api('settings',{threads:a});await tick()},
+  threads:async a=>{await api('settings',{threads:a});S=await api('state');render()},
   toggle:async()=>{await api(S.live.running?'stop':'start',{});await tick()},
   welcome:a=>welcome(a),
   wallet:async(mode,el)=>{
@@ -182,7 +188,9 @@ document.addEventListener('click',async e=>{
   try{await ACTIONS[el.dataset.act](el.dataset.arg,el)}catch(err){toast(err.message)}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('orb'))e.target.click()});
+document.addEventListener('input',e=>{if(e.target.id==='threads')$('#tn').textContent=e.target.value});
 document.addEventListener('change',async e=>{
+  if(e.target.id==='threads'){try{await ACTIONS.threads(e.target.value)}catch(err){toast(err.message)}return}
   if(!['name','poolUrl','worker','poolPass'].includes(e.target.id))return;
   try{await api('settings',{[e.target.id]:e.target.value})}catch(err){toast(err.message)}
 });
