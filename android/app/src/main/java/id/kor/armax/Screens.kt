@@ -47,6 +47,7 @@ fun Root() {
             Text("SlopArmax", Modifier.weight(1f), fontWeight = FontWeight.Black, fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
             IconButton({ page = "settings" }) { Icon(Icons.Default.Settings, null) }
         }
+        PoolSync(me)
         key(page) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (page) {
@@ -96,17 +97,8 @@ private fun HomePage(me: String, go: (String) -> Unit) {
     var hide by remember { mutableStateOf(prefs(ctx).getBoolean("hideBalance", false)) }
     val c = MaterialTheme.colorScheme
     val isPool = prefs(ctx).getBoolean("pool", true)
-    var pool by remember(me) { mutableStateOf<org.json.JSONObject?>(null) }
-    var poolError by remember(me) { mutableStateOf(false) }
-    // saldo pool dibaca dari API pool tiap 30 detik, juga saat mining berhenti
-    LaunchedEffect(me, isPool) {
-        while (isPool) {
-            val result = fetchPool(me)
-            if (result != null) pool = result
-            poolError = result == null
-            kotlinx.coroutines.delay(30_000)
-        }
-    }
+    val pool = Live.pool
+    val poolError = Live.poolError
     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(c.primaryContainer, c.tertiaryContainer)), RoundedCornerShape(32.dp)).padding(24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (isPool) t("Saldo pool (belum dibayar)", "Pool balance (unpaid)") else t("Saldo tersedia", "Spendable balance"), Modifier.weight(1f), color = c.onPrimaryContainer)
@@ -162,27 +154,90 @@ private fun HomePage(me: String, go: (String) -> Unit) {
 }
 
 @Composable
+private fun PoolSync(me: String) {
+    val isPool = prefs(LocalContext.current).getBoolean("pool", true)
+    LaunchedEffect(me, isPool) {
+        Live.pool = null
+        Live.poolError = false
+        while (isPool) {
+            val result = fetchPool(me)
+            if (result != null) {
+                Live.pool = result
+                Live.poolAt = System.currentTimeMillis()
+            }
+            Live.poolError = result == null
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
+}
+
+private fun org.json.JSONArray?.objects() = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+private fun hs(v: Double) = if (v >= 1_000_000) "%.2f MH/s".format(v / 1_000_000) else "%.1f kH/s".format(v / 1_000)
+
+@Composable
 private fun History(me: String, max: Int) {
     var filter by remember { mutableStateOf(0) }
-    if (max > 3) {
+    val full = max > 3
+    val pool = if (prefs(LocalContext.current).getBoolean("pool", true)) Live.pool else null
+    val rewards = pool?.optJSONArray("block_rewards").objects().sortedByDescending { it.optLong("height") }
+
+    if (full && pool != null) {
+        Panel(t("Ringkasan pool", "Pool summary")) {
+            KV(t("Belum dibayar", "Unpaid"), coins(pool.optLong("pending_balance")) + " tARMX")
+            KV(t("Sudah dibayar", "Paid out"), coins(pool.optLong("total_paid")) + " tARMX")
+            KV(t("Perkiraan blok berikutnya", "Estimated next block"), coins(pool.optLong("estimated_reward")) + " tARMX")
+            KV(t("Porsi ronde ini", "Round share"), "%.2f%%".format(pool.optDouble("round_share_pct", 0.0)))
+            HorizontalDivider()
+            KV("Hashrate 10m", hs(pool.optDouble("hashrate_10m", 0.0)))
+            KV("Hashrate 1h", hs(pool.optDouble("hashrate_1h", 0.0)))
+            KV("Hashrate 24h", hs(pool.optDouble("hashrate_24h", 0.0)))
+            KV(t("Share diterima / ditolak", "Shares accepted / rejected"), "${pool.optLong("valid_shares")} / ${pool.optLong("invalid_shares")}")
+            KV(t("Worker aktif", "Active workers"), "${pool.optInt("active_workers")}")
+            Text(t("Diperbarui", "Updated") + " " + SimpleDateFormat("HH:mm:ss").format(Date(Live.poolAt)), fontSize = 11.sp)
+        }
+    }
+    if (full) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(t("Semua", "All"), t("Diterima", "Received"), t("Terkirim", "Sent"), "Mined").forEachIndexed { i, n ->
+            listOf(t("Semua", "All"), t("Diterima", "Received"), t("Terkirim", "Sent"), "Mined", "Pool").forEachIndexed { i, n ->
                 FilterChip(filter == i, { filter = i }, { Text(n) })
             }
         }
-        KV("Tip block", "#${Live.height}")
     }
-    val all = Live.txs?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
-    val rows = all.map {
-        val tx = it.getJSONObject("tx")
+
+    if (rewards.isNotEmpty() && (filter == 0 || filter == 4)) {
+        val need = pool?.optInt("coinbase_maturity", 10) ?: 10
+        Panel(t("Reward pool", "Pool rewards")) {
+            rewards.take(if (full) 50 else 3).forEach { r ->
+                val orphan = r.optBoolean("orphaned")
+                val state = when {
+                    orphan -> t("Yatim, tidak dibayar", "Orphaned, not paid")
+                    r.optBoolean("mature") -> t("Matang", "Mature")
+                    else -> t("Menunggu", "Maturing") + " ${r.optLong("confirmations")}/$need"
+                }
+                KV("⛏ #${r.optLong("height")}", (if (orphan) "" else "+") + coins(r.optLong("reward")) + " tARMX")
+                Text(state, fontSize = 11.sp, color = if (orphan) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+
+    if (filter == 4) {
+        if (rewards.isEmpty()) Panel("Pool") { Text(t("Belum ada reward pool.", "No pool rewards yet.")) }
+        return
+    }
+    val rows = Live.txs.objects().mapNotNull {
+        val tx = it.optJSONObject("tx") ?: return@mapNotNull null
         val kind = if (tx.optString("sender") == me) 2 else if (!tx.optString("sender").startsWith("armx1")) 3 else 1
         Triple(kind, tx, it)
     }.filter { filter == 0 || it.first == filter }.sortedByDescending { it.third.optLong("timestamp") }.take(max)
-    Panel(t("Aktivitas", "Activity")) {
-        if (rows.isEmpty()) Text(t("Belum ada transaksi. Aktivitas muncul setelah kamu kirim atau terima tARMX.", "No transactions yet. Activity appears once you send or receive tARMX."))
+    Panel(t("Transaksi dompet", "Wallet transactions")) {
+        if (rows.isEmpty()) Text(
+            if (Live.txs == null) t("Mulai mining agar node aktif dan riwayat dimuat.", "Start mining so the node can load history.")
+            else t("Belum ada transaksi. Aktivitas muncul setelah kamu kirim atau terima tARMX.", "No transactions yet. Activity appears once you send or receive tARMX.")
+        )
         rows.forEach { (kind, tx, r) ->
             KV(listOf("", "↓ " + t("Diterima", "Received"), "↑ " + t("Terkirim", "Sent"), "⚡ Mined")[kind],
-                java.math.BigDecimal.valueOf(tx.optLong("amount"), 8).stripTrailingZeros().toPlainString() + " tARMX")
+                coins(tx.optLong("amount")) + " tARMX")
             Text(SimpleDateFormat("dd MMM HH:mm").format(Date(r.optLong("timestamp") * 1000)) + " • " + r.optString("status"), fontSize = 11.sp)
         }
     }

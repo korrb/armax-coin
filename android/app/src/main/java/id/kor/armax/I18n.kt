@@ -121,7 +121,21 @@ private val words = mapOf(
     "Pool balance (unpaid)" to Pair("Saldo del pool (sin pagar)", "Баланс пула (не выплачен)"),
     "Paid out" to Pair("Pagado", "Выплачено"),
     "In wallet (sendable)" to Pair("En la cartera (enviable)", "В кошельке (можно отправить)"),
-    "Could not load pool data, retrying." to Pair("No se pudieron cargar los datos del pool, reintentando.", "Не удалось загрузить данные пула, повтор.")
+    "Could not load pool data, retrying." to Pair("No se pudieron cargar los datos del pool, reintentando.", "Не удалось загрузить данные пула, повтор."),
+    "Pool summary" to Pair("Resumen del pool", "Сводка пула"),
+    "Unpaid" to Pair("Sin pagar", "Не выплачено"),
+    "Estimated next block" to Pair("Próximo bloque estimado", "Оценка за следующий блок"),
+    "Round share" to Pair("Parte de la ronda", "Доля раунда"),
+    "Shares accepted / rejected" to Pair("Shares aceptados / rechazados", "Шары принятые / отклонённые"),
+    "Active workers" to Pair("Workers activos", "Активные воркеры"),
+    "Updated" to Pair("Actualizado", "Обновлено"),
+    "Pool rewards" to Pair("Recompensas del pool", "Награды пула"),
+    "Orphaned, not paid" to Pair("Huérfano, no se paga", "Осиротевший, не оплачивается"),
+    "Mature" to Pair("Maduro", "Созрел"),
+    "Maturing" to Pair("Madurando", "Созревает"),
+    "No pool rewards yet." to Pair("Aún no hay recompensas del pool.", "Наград пула пока нет."),
+    "Wallet transactions" to Pair("Transacciones de la cartera", "Транзакции кошелька"),
+    "Start mining so the node can load history." to Pair("Empieza a minar para cargar el historial.", "Начните майнинг, чтобы загрузить историю.")
 )
 
 fun t(id: String, en: String): String {
