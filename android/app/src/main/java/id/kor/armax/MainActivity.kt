@@ -528,6 +528,8 @@ private fun Performance() {
     var noBattery by remember { mutableStateOf(prefs(ctx).getBoolean("noBatteryLimit", false)) }
     var noDelay by remember { mutableStateOf(prefs(ctx).getBoolean("noDelay", false)) }
     var confirmHeat by remember { mutableStateOf(false) }
+    var boost by remember { mutableStateOf(prefs(ctx).getBoolean("rootBoost", false)) }
+    var rootDenied by remember { mutableStateOf(false) }
     fun save(key: String, value: Boolean) = prefs(ctx).edit().putBoolean(key, value).apply()
     Panel(t("Performa mining", "Mining performance")) {
         SwitchRow(t("Abaikan batas suhu", "Ignore temperature limits"), noHeat) { v ->
@@ -541,6 +543,24 @@ private fun Performance() {
             noDelay = v
             save("noDelay", v)
         }
+        SwitchRow(t("Maksimal di background (root)", "Full power in background (root)"), boost) { v ->
+            boost = v
+            rootDenied = false
+            if (!v) {
+                save("rootBoost", false)
+            } else {
+                kotlin.concurrent.thread {
+                    if (RootBoost.available()) {
+                        save("rootBoost", true)
+                    } else {
+                        boost = false
+                        rootDenied = true
+                    }
+                }
+            }
+        }
+        if (rootDenied) Text(t("Akses root ditolak atau HP tidak di-root", "Root access refused, or the phone is not rooted"))
+        if (boost) Text(t("HP akan lebih panas dan boros baterai", "The phone will run hotter and use more battery"))
     }
     if (confirmHeat) {
         AlertDialog(

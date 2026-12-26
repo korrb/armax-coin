@@ -244,6 +244,12 @@ class MinerService : Service() {
                 }
                 Live.threads = minerThreads
                 if (minerThreads == 0) Live.hashrate = "-"
+                if (!prefs(this).getBoolean("rootBoost", false)) {
+                    RootBoost.stop(this)
+                } else if (!RootBoost.start(this)) {
+                    Live.addLog("[app] root access refused, background boost turned off")
+                    prefs(this).edit().putBoolean("rootBoost", false).apply()
+                }
                 Thread.sleep(3000)
             }
         } catch (_: InterruptedException) {
@@ -255,6 +261,7 @@ class MinerService : Service() {
             Thread.interrupted()
             Bin.stop(miner)
             Bin.stop(node)
+            RootBoost.stop(this)
             if (wake.isHeld) wake.release()
             Live.threads = 0
             Live.hashrate = "-"

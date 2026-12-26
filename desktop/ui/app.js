@@ -73,7 +73,7 @@ mine:{live(){
   const presets=[['eco',Math.max(1,Math.round(n/4))],['balanced',Math.max(1,Math.round(n/2))],['high',Math.max(1,n-1)],['max',n]];
   const threads=card(t('threads'),`<div class="between"><b class="count"><span id="tn">${s.threads}</span> / ${n}</b><div class="row">${presets.map(([k,v])=>btn('threads',`${t(k)} (${v})`,s.threads===v?'on':'',v)).join('')}</div></div>
     <input id="threads" type="range" min="1" max="${n}" value="${s.threads}" aria-label="${esc(t('threads'))}">${s.threads>=n&&n>1?`<div class="small err">${t('hot')}</div>`:''}`);
-  return threads+card(t('poolSet'),`<div class="row">${btn('set','Pool',s.pool?'on':'','pool=true',off)}${btn('set','Solo',s.pool?'':'on','pool=false',off)}</div>`+
+  return threads+card(t('boost'),`<div class="row">${btn('set',t('boost'),s.boost?'on':'','boost='+!s.boost)}</div><div class="small">${t('boostNote')}</div>`)+card(t('poolSet'),`<div class="row">${btn('set','Pool',s.pool?'on':'','pool=true',off)}${btn('set','Solo',s.pool?'':'on','pool=false',off)}</div>`+
     (s.pool?input('poolUrl','Endpoint',s.poolUrl,'text',off)+input('worker','Worker ID',s.worker,'text',off)+input('poolPass','Pool pass',s.poolPass,'text',off):'<div class="row">'+btn('set',t('noDelay'),s.noDelay?'on':'','noDelay='+!s.noDelay,off)+'</div>')+
     (off?`<div class="small">${t('locked')}</div>`:''))}},
 net:{live(){

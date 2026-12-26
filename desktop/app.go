@@ -36,6 +36,7 @@ type Settings struct {
 	Worker  string `json:"worker"`
 	PoolPw  string `json:"poolPass"`
 	NoDelay bool   `json:"noDelay"`
+	Boost   bool   `json:"boost"`
 	Hide    bool   `json:"hide"`
 	Blocks  int    `json:"blocks"`
 }
@@ -164,6 +165,8 @@ func (a *App) saveSettings(q map[string]string) error {
 				s.PoolPw = v
 			case "noDelay":
 				s.NoDelay = v == "true"
+			case "boost":
+				s.Boost = v == "true"
 			case "hide":
 				s.Hide = v == "true"
 			}
@@ -353,7 +356,11 @@ func getJSON(url string) json.RawMessage {
 func (a *App) mine(ctx context.Context, done chan struct{}, address string) {
 	var node, miner *process
 	final := "stopped"
+	var awake func() // set while full performance is on
 	defer func() {
+		if awake != nil {
+			awake()
+		}
 		miner.stop()
 		node.stop()
 		a.mu.Lock()
@@ -442,6 +449,17 @@ func (a *App) mine(ctx context.Context, done chan struct{}, address string) {
 					return
 				}
 				running = target
+			}
+		}
+		if s.Boost && awake == nil {
+			awake = keepAwake()
+		} else if !s.Boost && awake != nil {
+			awake()
+			awake = nil
+		}
+		for _, p := range []*process{node, miner} {
+			if p.alive() {
+				fullSpeed(p.cmd.Process.Pid, s.Boost)
 			}
 		}
 		a.mu.Lock()
