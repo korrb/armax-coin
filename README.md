@@ -31,6 +31,28 @@ The desktop app has the same features and look as the Android app. It runs local
 
 The wallet password needs at least 12 characters. The desktop app does not monitor temperature. The builds are not code-signed, so your system or antivirus may warn you.
 
+## SlopArmax: your recovery phrase and network connections
+
+### Where the recovery phrase is stored
+
+The app does not send your recovery phrase or private keys to any server.
+
+- **Android:** encrypted (AES-256-GCM) with an Android Keystore key that needs your screen lock or biometrics, and kept in the app's private storage. Android backup is disabled. To send coins, the app builds a temporary encrypted keystore from the phrase and deletes it after the transaction.
+- **Desktop:** `seed.enc` (AES-256-GCM, key derived from your wallet password with PBKDF2-SHA256) and the encrypted keystore `wallet.json`, both in `%AppData%\SlopArmax` (Windows), `~/.config/SlopArmax` (Linux) or `~/Library/Application Support/SlopArmax` (macOS).
+
+Removing the wallet deletes it from the device, so write the phrase down first.
+
+### What the app connects to
+
+| Server | When | What is sent |
+| --- | --- | --- |
+| `testnet-seed1/2/3.armax-coin.cloud` and other Armax peers (P2P, port 19335) | While mining is on (the local node runs in both pool and solo mode) | Normal node traffic, including transactions you send |
+| `pool.armax-coin.cloud:3333` (or the endpoint you set) | Pool mining | Wallet address, worker name, pool password. **Not encrypted** with the default endpoint |
+| `https://pool.armax-coin.cloud/api/miner/<address>` | Pool mode, while the app is open | Wallet address |
+| `api.github.com`, `avatars.githubusercontent.com` | Opening Settings (credits) | A request for two public profiles |
+
+These servers can see your IP address. The explorer link opens only when you tap it. The node's RPC and the desktop interface listen on `127.0.0.1` only.
+
 ## SlopArmax Android release and verification
 
 SlopArmax Android builds must be treated as separate artifacts from upstream desktop/node releases. Do not install an APK merely because its filename or app label says SlopArmax. For each public Android release, maintainers should publish: the exact source commit, release version, APK SHA-256 checksum, APK signing-certificate SHA-256 fingerprint, and a link to the successful build workflow. Users should verify the APK signature and compare the fingerprint/checksum against values published through the fork's trusted release page. A checksum alone does not authenticate the publisher.
