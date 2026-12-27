@@ -1,11 +1,20 @@
-# SlopArmax — Armaxcoin Community Fork
+<div align="center">
+
+# SlopArmax
+
+**Mine and manage Armaxcoin testnet coins on your phone or computer.**
+
+[**Download**](https://github.com/korrb/armax-coin/releases/latest) · [Features](#features) · [How it works](#how-it-works) · [Safety](#safety-and-warnings) · [Privacy](#recovery-phrase-and-network-connections)
+
+Android · Windows · Linux · macOS
+
+</div>
+
+> [!WARNING]
+> **Testnet only.** tARMX has no monetary value. No mainnet launch, listing or conversion is promised.
 
 > [!IMPORTANT]
-> **Fork identity and release ownership**
-> This repository is a community-maintained fork of [armaxcoincore/armax-coin](https://github.com/armaxcoincore/armax-coin). The Android application distributed from this fork is branded **SlopArmax**. It is not automatically an official release of the upstream Armaxcoin project. Changes, Android builds, release signing keys, APK checksums, and release announcements produced by this fork are the responsibility of this fork's maintainers. Upstream documentation below describes the upstream protocol/software where applicable; it must not be interpreted as proof that a SlopArmax APK was built or signed by upstream maintainers.
-
-**Repository:** [korrb/armax-coin](https://github.com/korrb/armax-coin)  
-**Upstream:** [armaxcoincore/armax-coin](https://github.com/armaxcoincore/armax-coin)
+> SlopArmax is a **community fork** of [armaxcoincore/armax-coin](https://github.com/armaxcoincore/armax-coin), not an official upstream release. Its apps, builds, signing keys and checksums are the responsibility of this fork's maintainer.
 
 ## Screenshots
 
@@ -19,19 +28,88 @@
   </tr>
 </table>
 
-[Download the latest APK](https://github.com/korrb/armax-coin/releases/latest) — testnet only.
+## Install
 
-## SlopArmax Desktop (Windows, Linux, macOS)
+**Android** (arm64, Android 8.0 or newer): download the APK from the [latest release](https://github.com/korrb/armax-coin/releases/latest) and install it.
 
-The desktop app has the same features and look as the Android app. It runs locally and opens in your browser.
+**Desktop:**
 
-1. Download the zip for your system from the [latest release](https://github.com/korrb/armax-coin/releases/latest): `windows-amd64`, `linux-amd64`, `darwin-arm64` (Apple Silicon) or `darwin-amd64` (Intel Mac). `amd64` covers both Intel and AMD.
+1. Download the zip for your system from the same page: `windows-amd64`, `linux-amd64`, `darwin-arm64` (Apple Silicon) or `darwin-amd64` (Intel Mac). `amd64` covers both Intel and AMD.
 2. Extract the **whole** zip. The `bin` folder must stay next to the program.
-3. Run `SlopArmax` and keep its window open while using it.
+3. Run `SlopArmax` and keep its window open. The app opens in your browser.
 
-The wallet password needs at least 12 characters. The desktop app does not monitor temperature. The builds are not code-signed, so your system or antivirus may warn you.
+## Features
 
-## SlopArmax: your recovery phrase and network connections
+### Mining
+- Pool (stratum) or solo mining, with a choice of CPU threads
+- Live hashrate chart, accepted shares and logs
+- Pool balance, block rewards and hashrate over 10 minutes, 1 hour and 24 hours
+
+### Wallet
+- Create or restore with a 24-word recovery phrase
+- Send and receive, with a history of transactions and pool rewards
+- On Android: QR code for receiving, custom fee and a MAX button
+
+### Android extras
+- Slows down when hot and pauses on low battery
+- **Full power in background** (rooted phones only): keeps Android from freezing or restricting the miner
+- App lock, screenshot blocking, and screen lock or biometrics before showing the phrase or sending
+
+### Desktop extras
+- **Full performance**: keeps the computer awake and, on Windows, stops background throttling
+
+> [!NOTE]
+> Converting tARMX to ARMX is **not available**. The button is only a placeholder.
+
+## What is different from the original
+
+The protocol, consensus, node, miner and wallet code are **not changed**. SlopArmax adds apps around them.
+
+| | Upstream | This fork adds |
+| --- | --- | --- |
+| Node, miner, wallet tools | Yes | Same code |
+| Desktop interface | `armgui` | A second, simpler app styled like the Android one |
+| Android app | No | SlopArmax |
+| Releases | Upstream binaries | APK and desktop zips on one page |
+
+## Design
+
+- One layout on every platform: **Home, History, Mining, Network, Logs**
+- Orange by default, with 8 accent colors
+- System, dark, light and AMOLED themes; wallpaper colors on Android 12+
+- Indonesian, English, Spanish and Russian
+
+## How it works
+
+```mermaid
+flowchart LR
+    UI[SlopArmax app] --> Node[armcoind<br>local node]
+    UI --> Miner[armminer]
+    UI --> Wallet[armwallet / armsend]
+    Node <--> Peers[Armax peers]
+    Miner <-->|pool mode| Pool[Mining pool]
+    Miner <-->|solo mode| Node
+    Wallet --> Node
+```
+
+1. The app starts a **local node**, which connects to the testnet. It runs in pool and solo mode.
+2. The **miner** tries hashes. In pool mode it sends shares to the pool; in solo mode it builds blocks through your node.
+3. A **block** arrives about every 2 minutes. Solo pays you the whole reward when you find one, which may take long. A pool pays smaller amounts according to your shares.
+4. Mining rewards need confirmations before you can spend them.
+
+## Safety and warnings
+
+> [!CAUTION]
+> **Your recovery phrase is your wallet.** Write it on paper. Never send it to a pool, peer, website, support account or developer. Removing the wallet or uninstalling the app deletes it from the device.
+
+- **Heat:** mining runs the CPU hard. Do not mine while charging, under a pillow or in a pocket. Turning off the temperature protection can damage the battery.
+- **Temperature protection (Android):** one thread from 42 °C, pause from 45 °C. It depends on the phone reporting a temperature.
+- **Desktop has no temperature monitoring.**
+- **Root mode** changes how Android manages the app. Use it at your own risk.
+- **Data and battery:** the local node uses mobile data, storage and power.
+- **Unsigned desktop builds:** your system or antivirus may warn you.
+
+## Recovery phrase and network connections
 
 ### Where the recovery phrase is stored
 
@@ -53,33 +131,28 @@ Removing the wallet deletes it from the device, so write the phrase down first.
 
 These servers can see your IP address. The explorer link opens only when you tap it. The node's RPC and the desktop interface listen on `127.0.0.1` only.
 
-## SlopArmax Android release and verification
+## Verify your download
 
-SlopArmax Android builds must be treated as separate artifacts from upstream desktop/node releases. Do not install an APK merely because its filename or app label says SlopArmax. For each public Android release, maintainers should publish: the exact source commit, release version, APK SHA-256 checksum, APK signing-certificate SHA-256 fingerprint, and a link to the successful build workflow. Users should verify the APK signature and compare the fingerprint/checksum against values published through the fork's trusted release page. A checksum alone does not authenticate the publisher.
+Each release lists its source commit and ships `SHA256SUMS.txt`. Compare `sha256sum <file>` with it.
 
-### APK signing status
-
-Get the APK from the **[latest release](https://github.com/korrb/armax-coin/releases/latest)**. Each release lists its source commit and ships `SHA256SUMS.txt`.
-
-All releases since 0.4.0 are signed with this certificate (SHA-256):
+All Android releases since 0.4.0 are signed with this certificate (SHA-256):
 
 ```text
 5493eb3dad64dc6304b9f7b4278280d23bfb933d2d2801b8256a323577c86906
 ```
 
-Verify a downloaded APK with `apksigner verify --print-certs <file>.apk` and compare `sha256sum <file>.apk` with `SHA256SUMS.txt`.
+Check an APK with `apksigner verify --print-certs <file>.apk`. A checksum alone does not prove who published a file.
 
-It has not been confirmed that older `0.2.0` APKs were signed with this certificate. If Android refuses to update an older install, **back up your recovery phrase before uninstalling**, because uninstalling deletes the wallet on the device. See [`android/RELEASE_SIGNING.md`](android/RELEASE_SIGNING.md) for the release procedure.
+It has not been confirmed that older `0.2.0` APKs used this certificate. If Android refuses the update, **back up your recovery phrase before uninstalling**.
 
-The release build is intended to fail closed when official signing credentials are missing. Debug-signed APKs are for development/testing only and must never be presented as official release APKs. The signing keystore and passwords must never be committed to this repository, included in source ZIPs, or pasted into issues/chats. Store signing credentials in a restricted GitHub Actions Environment and keep secure offline backups.
+For maintainers: see [`android/RELEASE_SIGNING.md`](android/RELEASE_SIGNING.md). Release builds fail without the official signing credentials; never publish debug-signed APKs or commit the keystore or passwords.
 
-### Network and privacy disclosure
+## Credits
 
-The Android app may connect to configured testnet peer nodes and, when mining through a pool, to the configured mining-pool endpoint. A peer or pool operator can observe connection metadata such as the connecting IP address; a pool can also receive the miner/worker identifier and share-submission data required by the mining protocol. Local RPC endpoints are intended for local-device communication. Consult the app's current network settings and source code for the exact endpoints in the build being used; endpoints can change between versions. Never enter or send a wallet recovery phrase to a peer, pool, support account, website, or developer.
+- [armaxcoincore](https://github.com/armaxcoincore): Armaxcoin and the original repository
+- [korrb](https://github.com/korrb): SlopArmax apps
 
-### Testnet and project status
-
-This fork's Android app and the upstream project documentation may refer to `ARMX-TESTNET-1`. Testnet balances are test assets and should not be represented as having monetary value. Mainnet launch, exchange listing, liquidity, rewards migration, and future conversion must not be promised unless independently confirmed by an official, published decision.
+The documentation below comes from the upstream project.
 
 ---
 
