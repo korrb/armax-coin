@@ -152,9 +152,13 @@ For maintainers: see [`android/RELEASE_SIGNING.md`](android/RELEASE_SIGNING.md).
 - [armaxcoincore](https://github.com/armaxcoincore): Armaxcoin and the original repository
 - [korrb](https://github.com/korrb): SlopArmax apps
 
-The documentation below comes from the upstream project.
+## Upstream documentation
 
----
+The original [Armaxcoin README](https://github.com/armaxcoincore/armax-coin#readme) covers the protocol, node, miner and wallet tools. A copy is below.
+
+<details>
+<summary><b>Show the upstream README</b></summary>
+<br>
 
 # Armaxcoin (`armax-coin`)
 
@@ -348,3 +352,5 @@ Armaxcoin is released under the [MIT License](LICENSE).
 - **Official Release Signing Key:** PGP Fingerprint `C857E67F3FC63BE35125C3D32ACE863ED4BF1460`
 - **Developer Contact:** `dev@armax-coin.cloud`
 - **Voluntary Project Support:** See [`SUPPORT.md`](SUPPORT.md) for official development contribution addresses.
+
+</details>
