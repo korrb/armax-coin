@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"math/big"
@@ -18,6 +19,15 @@ const (
 	// MaxReorganizationDepth defines the maximum depth of reorganization allowed (prevents deep 51% history overwrites, 720 blocks = ~1 day at 120s) [D-05]
 	MaxReorganizationDepth = 720
 )
+
+// ErrLocalStorageFailure marks a local database persistence error during block or fork
+// application so callers can distinguish local disk/store faults from invalid peer data.
+var ErrLocalStorageFailure = errors.New("local storage persistence failed")
+
+// IsLocalStorageError reports whether err represents a local storage persistence failure.
+func IsLocalStorageError(err error) bool {
+	return errors.Is(err, ErrLocalStorageFailure)
+}
 
 // Checkpoints maintains backward compatibility for legacy callers.
 // Deprecated: Use GetCheckpoint or GetNetworkCheckpoints for network-aware checkpoint resolution.
@@ -182,6 +192,10 @@ func validateBlockContext(b *Block, prev *Block, chainHistory []Block, isHistori
 			altProf = prof
 			useAltProfile = true
 		}
+	}
+
+	if err := rulesForNetwork(chainNetID).checkProtocolSenders(b); err != nil {
+		return err
 	}
 
 	// 0. Size constraints [C-04]
@@ -469,11 +483,12 @@ func (bc *Blockchain) PreCheckBlockWithHash(b *Block, calcHash string) error {
 	return nil
 }
 
-// PreCheckBlockStructure runs the checks of PreCheckBlock that need no chain context: size and
-// transaction count limits, miner address and coinbase recipient, unsupported transaction fields,
-// duplicate transactions, the Merkle root, and the header hash. It returns the recomputed header
-// hash. It lets a node screen blocks it cannot link to its tip yet, such as orphans and competing
-// fork blocks, with the same rules PreCheckBlock applies to tip successors.
+// PreCheckBlockStructure runs the checks of PreCheckBlock that need no chain context: coinbase keys
+// and SYSTEM senders, size and transaction count limits, miner address and coinbase recipient,
+// unsupported transaction fields, duplicate transactions, the Merkle root, and the header hash. It
+// returns the recomputed header hash. It lets a node screen blocks it cannot link to its tip yet,
+// such as orphans and competing fork blocks, with the same rules PreCheckBlock applies to tip
+// successors.
 func (bc *Blockchain) PreCheckBlockStructure(b *Block) (string, error) {
 	return bc.PreCheckBlockStructureWithHash(b, "")
 }
@@ -483,6 +498,10 @@ func (bc *Blockchain) PreCheckBlockStructure(b *Block) (string, error) {
 func (bc *Blockchain) PreCheckBlockStructureWithHash(b *Block, calcHash string) (string, error) {
 	if b == nil {
 		return "", fmt.Errorf("block is nil")
+	}
+	chainNetID := bc.GetNetworkID()
+	if err := rulesForNetwork(chainNetID).checkProtocolSenders(b); err != nil {
+		return "", err
 	}
 
 	// 0. Size constraints [C-04]
@@ -508,7 +527,6 @@ func (bc *Blockchain) PreCheckBlockStructureWithHash(b *Block, calcHash string) 
 	if !MatchAddress(b.Miner, coinbaseRecipient) {
 		return "", fmt.Errorf("block #%d miner mismatch: header miner '%s' does not match coinbase recipient '%s'", b.Index, b.Miner, coinbaseRecipient)
 	}
-	chainNetID := bc.GetNetworkID()
 	if isStrictCoinbaseConsensusActive(chainNetID) {
 		if cb := b.Transactions[0]; (cb.Type != "" && cb.Type != TxTypeStandard) || (cb.SigAlg != 0 && cb.SigAlg != pqsig.SigAlgMLDSA65) || cb.HashLock != "" || cb.TimeLock != 0 || cb.Preimage != "" {
 			return "", fmt.Errorf("block #%d coinbase must not carry invalid type, sig_alg, or HTLC/extended fields", b.Index)
@@ -679,7 +697,7 @@ func (bc *Blockchain) ValidateAndAddBlockWithError(newBlock Block) (bool, error)
 				newBlock.Index,
 				err,
 			)
-			return false, err
+			return false, fmt.Errorf("%w: %w", ErrLocalStorageFailure, err)
 		}
 	} else {
 		bc.undoLock.Lock()
@@ -724,8 +742,9 @@ func (bc *Blockchain) ValidateAndAddBlockWithError(newBlock Block) (bool, error)
 var resolveForkRollbackStepHook func(height int)
 
 // ResolveFork reorganizes the local blockchain to a candidate fork branch starting at ancestorIndex [C-24].
-// It rolls back the state using undo records, validates ONLY the candidate blocks in newBlocks,
+// It validates ONLY the candidate blocks in newBlocks, rolls back the state using undo records,
 // enforces the Satoshi cumulative chainwork rule, bounded reorg depth (<= 720), and atomic state updates.
+// Every candidate header is validated before the state is copied or rolled back.
 //
 // Reorganizations are serialized by reorgMu: the undo rollback runs outside bc.Lock, and a second
 // reorganization committing in the middle of it would replace undo records the first one has not
@@ -792,15 +811,41 @@ func (bc *Blockchain) ResolveFork(ancestorIndex int, newBlocks []Block) error {
 		return fmt.Errorf("candidate chainwork is not strictly greater than active chainwork")
 	}
 
-	// Snapshot state for tentative rollback and candidate validation
+	// The chainwork above only adds up the targets the candidate blocks claim. Check every candidate
+	// header against its proof of work and the difficulty schedule before copying the state, rolling
+	// it back, or replaying the chain. The first block is checked against the active chain in place,
+	// so not even the chain slice is copied for a branch that fails there.
+	if err := validateBlockContext(&newBlocks[0], &ancestor, bc.Chain[:ancestorIndex+1]); err != nil {
+		bc.Lock.RUnlock()
+		return fmt.Errorf("candidate block #%d validation failed: %w", newBlocks[0].Index, err)
+	}
+	prefixChain := append([]Block(nil), bc.Chain[:ancestorIndex+1]...)
+	bc.Lock.RUnlock()
+
+	simulatedChain := append(prefixChain, newBlocks...)
+	for i := 1; i < len(newBlocks); i++ {
+		idxInSim := ancestorIndex + 1 + i
+		if err := validateBlockContext(&newBlocks[i], &simulatedChain[idxInSim-1], simulatedChain[:idxInSim]); err != nil {
+			return fmt.Errorf("candidate block #%d validation failed: %w", newBlocks[i].Index, err)
+		}
+	}
+
+	// Snapshot state for tentative rollback and candidate execution. bc.Lock was released during the
+	// header checks, so the local tip may have grown: the state must be rolled back from the tip it
+	// belongs to, not from the one seen at the start. Only reorganizations replace existing blocks,
+	// and reorgMu excludes those, but the ancestor is checked again rather than assumed.
+	bc.Lock.RLock()
+	localLen = len(bc.Chain)
+	if ancestorIndex >= localLen || bc.Chain[ancestorIndex].Hash != ancestor.Hash {
+		bc.Lock.RUnlock()
+		return fmt.Errorf("local chain reorganized concurrently during fork resolution")
+	}
 	var clonedState *StateManager
 	if bc.State != nil {
 		clonedState = bc.State.Clone()
 	} else {
 		clonedState = NewStateManager()
 	}
-
-	prefixChain := append([]Block(nil), bc.Chain[:ancestorIndex+1]...)
 	bc.Lock.RUnlock()
 
 	// Rollback state from localLen-1 down to ancestorIndex+1 using undo records [C-24]
@@ -840,18 +885,12 @@ func (bc *Blockchain) ResolveFork(ancestorIndex int, newBlocks []Block) error {
 		runningSupply += BlockMintedSubsidy(&prefixChain[i], r)
 	}
 
-	// Validate and execute candidate newBlocks sequentially against clonedState while recording undo entries
-	simulatedChain := append(prefixChain, newBlocks...)
+	// Execute candidate newBlocks sequentially against clonedState while recording undo entries.
+	// Their headers, linkage and structure were validated above.
 	newUndos := make(map[int]*BlockUndoRecord, len(newBlocks))
 
 	for i := 0; i < len(newBlocks); i++ {
 		curr := &newBlocks[i]
-		idxInSim := ancestorIndex + 1 + i
-		prev := &simulatedChain[idxInSim-1]
-
-		if err := validateBlockContext(curr, prev, simulatedChain[:idxInSim]); err != nil {
-			return fmt.Errorf("candidate block #%d validation failed: %w", curr.Index, err)
-		}
 
 		undo := &BlockUndoRecord{
 			Height:   curr.Index,
@@ -1028,7 +1067,7 @@ func (bc *Blockchain) ResolveFork(ancestorIndex int, newBlocks []Block) error {
 			bc.undoLock.Lock()
 			bc.undoHistory = prevUndos
 			bc.undoLock.Unlock()
-			return fmt.Errorf("failed to persist blockchain state to disk after reorg: %w", err)
+			return fmt.Errorf("%w: failed to persist blockchain state to disk after reorg: %w", ErrLocalStorageFailure, err)
 		}
 	}
 

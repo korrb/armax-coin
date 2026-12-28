@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"net"
 	"sync"
 )
@@ -10,8 +11,9 @@ const (
 	// A push serializes up to MaxPushBatchBytes per peer, so the bound keeps memory and upload
 	// bandwidth predictable when many peers lag behind at once.
 	MaxConcurrentChainPushes = 4
-	// maxConcurrentRelaySends bounds the in-flight sends of one block or transaction relay.
-	maxConcurrentRelaySends = 16
+	// maxConcurrentRelaySends bounds the in-flight sends of one block or transaction relay and of a
+	// mempool rebroadcast. More sends than outbound slots would only displace each other's sessions.
+	maxConcurrentRelaySends = MaxOutboundPeersDefault
 	// maxConcurrentMempoolQueries bounds parallel GET_MEMPOOL queries in SyncMempool.
 	maxConcurrentMempoolQueries = 4
 )
@@ -31,6 +33,35 @@ func (p *PeerServer) goTracked(fn func()) bool {
 	return true
 }
 
+// cycleContext returns a context that is cancelled when the active server cycle stops, for blocking
+// calls that take a context. Without an active cycle only the returned cancel function ends it. The
+// caller must call cancel when the work is done.
+func (p *PeerServer) cycleContext() (context.Context, context.CancelFunc) {
+	return p.cycleContextWithParent(context.Background())
+}
+
+// cycleContextWithParent derives a context from parent that is cancelled when the active server
+// cycle stops. The caller must call cancel when the work is done.
+func (p *PeerServer) cycleContextWithParent(parent context.Context) (context.Context, context.CancelFunc) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	if p == nil {
+		return ctx, cancel
+	}
+	if quitCh := p.activeCycleQuitChan(); quitCh != nil {
+		go func() {
+			select {
+			case <-quitCh:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	return ctx, cancel
+}
+
 // triggerCatchUpSync starts a catch-up sync with the sender of a block this node cannot attach to
 // its tip, unless a sync with that host was started within the cooldown [T3].
 func (p *PeerServer) triggerCatchUpSync(remoteIP, remoteAddr string) {
@@ -38,7 +69,7 @@ func (p *PeerServer) triggerCatchUpSync(remoteIP, remoteAddr string) {
 	if h, _, err := net.SplitHostPort(remoteAddr); err == nil && h != "" {
 		host = h
 	}
-	if p.canTriggerSync(host) {
+	if !p.isSyncCoolingDown(net.JoinHostPort(host, p.Port)) && p.canTriggerSync(host) {
 		p.launchCatchUpSync(host, p.dialablePeersOnHost(host))
 	}
 }
@@ -111,10 +142,11 @@ func (p *PeerServer) launchMempoolSync() bool {
 	return true
 }
 
-// isRelayTarget reports whether a peer should receive gossip: peers that are currently
-// unreachable or stale (failed and never verified, or inactive too long) are skipped.
+// isRelayTarget reports whether a peer should be contacted for gossip or sync: peers that are
+// banned, currently unreachable or stale (failed and never verified, or inactive too long) are
+// skipped.
 func (p *PeerServer) isRelayTarget(peer string) bool {
-	return !p.isPeerUnreachable(peer) && !p.isPeerStale(peer)
+	return !p.isPeerUnreachable(peer) && !p.isPeerStale(peer) && !p.isPeerBanned(peer)
 }
 
 // relayFanOut sends to targets from one tracked dispatcher with at most maxConcurrentRelaySends

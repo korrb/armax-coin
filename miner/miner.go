@@ -75,15 +75,16 @@ type SubmitBlockResponse struct {
 	Message string `json:"message"`
 }
 
-// ClockSkewWarnSeconds is the local-versus-node clock difference above which the miner warns and,
-// if the local clock is ahead, stamps blocks with node-aligned time instead.
+// ClockSkewWarnSeconds is the local-versus-node clock difference above which the miner warns.
+// Blocks always carry the node's time (see newCandidateBlock); the local clock only serves to judge
+// whether that time is too far in the future.
 const ClockSkewWarnSeconds = 60
 
-// clockOffsetFromTemplate returns the number of seconds to add to the local clock so that block
-// timestamps match the node clock reported in the template (curtime). A local clock that is ahead
-// of the node by more than ClockSkewWarnSeconds would produce forward-stamped headers, so it is
-// corrected. A clock that is behind is left alone: the template curtime can be raised by the
-// node's minimum-valid-timestamp rule, and the timestamp is already clamped to mintime.
+// clockOffsetFromTemplate returns the number of seconds to add to the local clock to estimate the
+// node clock reported in the template (curtime). A local clock that is ahead of the node by more
+// than ClockSkewWarnSeconds is corrected. A clock that is behind is left alone: the template
+// curtime can be raised by the node's minimum-valid-timestamp rule, so the difference may come from
+// a forward-stamped chain tip and not from this machine.
 func clockOffsetFromTemplate(localNow, nodeCurTime int64) (offset int64, warning string) {
 	skew := localNow - nodeCurTime
 	switch {
@@ -95,10 +96,7 @@ func clockOffsetFromTemplate(localNow, nodeCurTime int64) (offset int64, warning
 	return 0, ""
 }
 
-const (
-	maxStratumLineBytes = 64 * 1024
-	stratumReadTimeout  = 5 * time.Minute
-)
+const maxStratumLineBytes = 64 * 1024
 
 func readBoundedStratumLine(reader *bufio.Reader, maxBytes int) (string, error) {
 	var buf []byte
@@ -117,6 +115,9 @@ func readBoundedStratumLine(reader *bufio.Reader, maxBytes int) (string, error) 
 	}
 }
 
+// validateMinedBlockTemplate checks a template against the rules this miner knows for its height and
+// returns the target. A daemon with other rules, by mistake or on purpose, would have the miner work
+// on blocks that the network rejects, or pay a treasury address of the daemon's choice.
 func validateMinedBlockTemplate(tmpl *BlockTemplate) (*big.Int, error) {
 	if tmpl == nil {
 		return nil, errors.New("block template is nil")
@@ -124,16 +125,39 @@ func validateMinedBlockTemplate(tmpl *BlockTemplate) (*big.Int, error) {
 	if tmpl.Height < 0 {
 		return nil, fmt.Errorf("invalid negative block template height %d", tmpl.Height)
 	}
-	if strings.TrimSpace(tmpl.PreviousBlockHash) == "" {
-		return nil, errors.New("block template missing previousblockhash")
+	// The previous hash becomes part of the header, where a hash is 64 lowercase hex characters,
+	// the same form as a target.
+	if !core.IsCanonicalTargetHex(tmpl.PreviousBlockHash) {
+		return nil, fmt.Errorf("previousblockhash is not 64 lowercase hex characters: %.80q", tmpl.PreviousBlockHash)
 	}
-	if tmpl.CoinbaseValue < 0 {
-		return nil, fmt.Errorf("invalid negative coinbase value %d", tmpl.CoinbaseValue)
+	if tmpl.CurTime <= 0 {
+		return nil, fmt.Errorf("invalid block template curtime %d", tmpl.CurTime)
 	}
-	if tmpl.TreasuryActive && (tmpl.TreasuryValue <= 0 || !core.ValidateAddress(tmpl.TreasuryAddress)) {
-		return nil, fmt.Errorf("block template has treasury_active but an invalid treasury address or value")
+	if tmpl.MaxTime > 0 && tmpl.MaxTime < max(tmpl.CurTime, tmpl.MinTime) {
+		return nil, fmt.Errorf("block template maxtime %d is earlier than its curtime %d or mintime %d", tmpl.MaxTime, tmpl.CurTime, tmpl.MinTime)
+	}
+	if tmpl.CoinbaseValue < 0 || tmpl.CoinbaseValue > core.MaxSupply {
+		return nil, fmt.Errorf("coinbase value %d is outside 0..%d", tmpl.CoinbaseValue, core.MaxSupply)
+	}
+	if want := core.IsTreasurySplitActive(tmpl.Height); tmpl.TreasuryActive != want {
+		return nil, fmt.Errorf("treasury_active is %v for block #%d, but the rules of this miner say %v", tmpl.TreasuryActive, tmpl.Height, want)
+	}
+	if tmpl.TreasuryActive {
+		if tmpl.TreasuryAddress != core.GetTreasuryAddress() {
+			return nil, fmt.Errorf("treasury_address %.100q is not the treasury of %s", tmpl.TreasuryAddress, core.NetworkID())
+		}
+		if tmpl.TreasuryValue <= 0 || tmpl.TreasuryValue > core.MaxSupply {
+			return nil, fmt.Errorf("treasury_value %d is outside 1..%d", tmpl.TreasuryValue, core.MaxSupply)
+		}
+	}
+	// Daemons before the pow_algo field leave it empty.
+	if want := core.GetCurrentPoWAlgo(tmpl.Height); tmpl.PoWAlgo != "" && tmpl.PoWAlgo != want {
+		return nil, fmt.Errorf("pow_algo %.40q does not match %q, the algorithm of block #%d", tmpl.PoWAlgo, want, tmpl.Height)
 	}
 	trimmedTarget := strings.TrimSpace(tmpl.Target)
+	if len(trimmedTarget) > 64 {
+		return nil, fmt.Errorf("block template target has %d characters, want at most 64", len(trimmedTarget))
+	}
 	var targetInt *big.Int
 	if trimmedTarget != "" {
 		var ok bool
@@ -206,7 +230,7 @@ func main() {
 	p2pPortPtr := flag.String("p2p", "", "P2P port (deprecated: use -p2pport)")
 	p2pPortNewPtr := flag.String("p2pport", "", "P2P port (overrides default)")
 	dataDirPtr := flag.String("datadir", "", "Custom data directory")
-	delayPtr := flag.Int("delay", 2000, "Delay between mining rounds in milliseconds")
+	delayPtr := flag.Int("delay", 2000, "Pause after a solved block or a failed round in milliseconds")
 	keyPtr := flag.String("key", "", "Mining secret key (X-Mine-Key header for remote node authorization)")
 	userPtr := flag.String("user", "", "RPC Basic Auth Username (or Stratum worker address when -pool is used)")
 	passPtr := flag.String("pass", "", "RPC Basic Auth Password (or Stratum worker password when -pool is used)")
@@ -402,15 +426,8 @@ func main() {
 	rawDaemons := strings.Split(daemonURLs, ",")
 	var parsedDaemons []string
 	for _, d := range rawDaemons {
-		trimmed := strings.TrimRight(strings.TrimSpace(d), "/")
-		if trimmed != "" {
-			if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
-				trimmed = "http://" + trimmed
-			}
-			// Normalize localhost to 127.0.0.1 to avoid Windows IPv6 resolution latency/refusal
-			trimmed = strings.Replace(trimmed, "http://localhost:", "http://127.0.0.1:", 1)
-			trimmed = strings.Replace(trimmed, "https://localhost:", "https://127.0.0.1:", 1)
-			parsedDaemons = append(parsedDaemons, trimmed)
+		if daemon := normalizeDaemonURL(d); daemon != "" {
+			parsedDaemons = append(parsedDaemons, daemon)
 		}
 	}
 	if len(parsedDaemons) == 0 {
@@ -438,20 +455,15 @@ func main() {
 	if *getMiningInfoPtr {
 		activeDaemon := parsedDaemons[0]
 		safeDaemon := rpcauth.SanitizeURL(activeDaemon)
-		req, _ := http.NewRequest("GET", activeDaemon+"/getmininginfo", nil)
-		if err := rpcauth.SetBasicAuth(req, creds.rpcUser, creds.rpcPass); err != nil {
-			fmt.Printf("[-] %v\n", err)
-			os.Exit(1)
+		var info map[string]interface{}
+		body, err := queryDaemon(context.Background(), client, activeDaemon+"/getmininginfo", daemonAuth{user: creds.rpcUser, pass: creds.rpcPass}, maxStatusResponseBytes)
+		if err == nil {
+			err = json.Unmarshal(body, &info)
 		}
-		resp, err := client.Do(req)
 		if err != nil {
 			fmt.Printf("[-] Failed to query mining info from %s: %v\n", safeDaemon, err)
 			os.Exit(1)
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		var info map[string]interface{}
-		_ = json.Unmarshal(body, &info)
 		fmt.Println("==================================================")
 		fmt.Println("ARMAX MINING INFORMATION:")
 		fmt.Println("==================================================")
@@ -469,7 +481,7 @@ func main() {
 	if *getWorkInfoPtr {
 		activeDaemon := parsedDaemons[0]
 		safeDaemon := rpcauth.SanitizeURL(activeDaemon)
-		tmpl, err := fetchBlockTemplate(client, activeDaemon, creds.mineKey, creds.rpcUser, creds.rpcPass)
+		tmpl, err := fetchBlockTemplate(context.Background(), client, activeDaemon, creds.mineKey, creds.rpcUser, creds.rpcPass)
 		if err != nil {
 			fmt.Printf("[-] Failed to query block template from %s: %v\n", safeDaemon, err)
 			os.Exit(1)
@@ -481,7 +493,7 @@ func main() {
 		fmt.Printf("  Previous Block    : %s\n", tmpl.PreviousBlockHash)
 		fmt.Printf("  Difficulty        : %s\n", templateDifficulty(tmpl))
 		fmt.Printf("  Target Hash Bound : %s\n", tmpl.Target)
-		fmt.Printf("  Block Reward      : %.8f %s (%d Armoids)\n", float64(tmpl.CoinbaseValue)/1e8, core.ActiveTicker(), tmpl.CoinbaseValue)
+		fmt.Printf("  Block Reward      : %s (%d Armoids)\n", core.FormatAmountWithTicker(tmpl.CoinbaseValue, core.NetworkID()), tmpl.CoinbaseValue)
 		fmt.Printf("  Mempool Tx Count  : %d transaction(s)\n", len(tmpl.Transactions))
 		fmt.Println("==================================================")
 		return
@@ -503,7 +515,10 @@ func main() {
 			fmt.Println("  Pool Auth Test    : SUCCESS (Subscribed & Authorized)")
 		} else {
 			fmt.Printf("  Active Daemon     : %s\n", rpcauth.SanitizeURL(parsedDaemons[0]))
-			tmpl, err := fetchBlockTemplate(client, parsedDaemons[0], creds.mineKey, creds.rpcUser, creds.rpcPass)
+			tmpl, err := fetchBlockTemplate(context.Background(), client, parsedDaemons[0], creds.mineKey, creds.rpcUser, creds.rpcPass)
+			if err == nil {
+				_, err = validateMinedBlockTemplate(tmpl)
+			}
 			if err != nil {
 				fmt.Printf("[-] Daemon Work Test : FAILED (%v)\n", err)
 				os.Exit(1)
@@ -524,26 +539,14 @@ func main() {
 	if *mempoolPtr || *getMempoolInfoPtr {
 		activeDaemon := parsedDaemons[0]
 		safeDaemon := rpcauth.SanitizeURL(activeDaemon)
-		req, _ := http.NewRequest("GET", activeDaemon+"/mempool", nil)
-		if err := rpcauth.SetBasicAuth(req, creds.rpcUser, creds.rpcPass); err != nil {
-			fmt.Printf("[-] %v\n", err)
-			os.Exit(1)
+		var txs []core.Transaction
+		body, err := queryDaemon(context.Background(), client, activeDaemon+"/mempool", daemonAuth{user: creds.rpcUser, pass: creds.rpcPass}, maxBlockResponseBytes)
+		if err == nil {
+			txs, err = decodeMempool(body)
 		}
-		resp, err := client.Do(req)
 		if err != nil {
 			fmt.Printf("[-] Failed to query mempool from %s: %v\n", safeDaemon, err)
 			os.Exit(1)
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-		var txs []core.Transaction
-		if json.Unmarshal(body, &txs) != nil {
-			var mp struct {
-				Transactions []core.Transaction `json:"transactions"`
-			}
-			if json.Unmarshal(body, &mp) == nil {
-				txs = mp.Transactions
-			}
 		}
 		totalBytes := 0
 		for _, tx := range txs {
@@ -603,9 +606,6 @@ func main() {
 	}
 	fmt.Println("[+] Starting mining loop...")
 
-	currentDaemonIdx := 0
-	var lastClockWarn time.Time
-
 	// Branch: Delegated remote mining mode (POST /mine)
 	if *remotePtr {
 		runRemoteMiningLoop(stopChan, parsedDaemons, minerAddress, numThreads, creds.mineKey, creds.rpcUser, creds.rpcPass, *delayPtr)
@@ -613,331 +613,10 @@ func main() {
 	}
 
 	// Default: Standard local CPU mining engine (getblocktemplate + local hashing + submitblock)
-	for {
-		select {
-		case <-stopChan:
-			fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-			return
-		default:
-		}
-
-		activeDaemon := parsedDaemons[currentDaemonIdx]
-		safeDaemon := rpcauth.SanitizeURL(activeDaemon)
-
-		// 1. Fetch block template from daemon
-		tmpl, err := fetchBlockTemplate(client, activeDaemon, creds.mineKey, creds.rpcUser, creds.rpcPass)
-		if err != nil {
-			if errors.Is(err, errNodeSyncing) {
-				fmt.Printf("[%s] [*] %v — waiting 3s for blockchain sync...\n", time.Now().Format("15:04:05"), err)
-				select {
-				case <-stopChan:
-					fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-					return
-				case <-time.After(3 * time.Second):
-				}
-				continue
-			}
-			fmt.Printf("[-] Failed to fetch block template from %s: %v\n", safeDaemon, err)
-			waitDur := 3 * time.Second
-			if len(parsedDaemons) > 1 {
-				currentDaemonIdx = (currentDaemonIdx + 1) % len(parsedDaemons)
-				fmt.Printf("[ Auto-Failover] Switching to next node: %s\n", rpcauth.SanitizeURL(parsedDaemons[currentDaemonIdx]))
-				waitDur = 1 * time.Second
-			}
-			select {
-			case <-stopChan:
-				fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-				return
-			case <-time.After(waitDur):
-			}
-			continue
-		}
-
-		// 2. Validate template & parse PoW target [MEDIUM-T4-05]
-		targetInt, tmplErr := validateMinedBlockTemplate(tmpl)
-		if tmplErr != nil {
-			fmt.Printf("[-] Rejecting malformed block template from %s: %v\n", safeDaemon, tmplErr)
-			waitDur := 3 * time.Second
-			if len(parsedDaemons) > 1 {
-				currentDaemonIdx = (currentDaemonIdx + 1) % len(parsedDaemons)
-				waitDur = 1 * time.Second
-			}
-			select {
-			case <-stopChan:
-				fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-				return
-			case <-time.After(waitDur):
-			}
-			continue
-		}
-
-		// 3. Assemble Coinbase transaction with reward + fees [C-26]
-		cbTx := core.Transaction{
-			Sender:    "SYSTEM",
-			SenderPub: "",
-			Recipient: minerAddress,
-			Amount:    tmpl.CoinbaseValue,
-			Fee:       0,
-			Nonce:     int64(tmpl.Height), // Coinbase nonce equals block height
-			Signature: "REWARD_SIG",
-		}
-		txs := []core.Transaction{cbTx}
-		if tmpl.TreasuryActive {
-			// tx[1] treasury coinbase must directly follow tx[0] while the split is active.
-			txs = append(txs, core.Transaction{
-				Sender:    "SYSTEM",
-				Recipient: tmpl.TreasuryAddress,
-				Amount:    tmpl.TreasuryValue,
-				Nonce:     int64(tmpl.Height),
-				Signature: core.TreasuryRewardSignature,
-			})
-		}
-		txs = append(txs, tmpl.Transactions...)
-		candidateBlock := *core.NewBlock(txs, tmpl.PreviousBlockHash, tmpl.Height, minerAddress, targetInt)
-		now := time.Now().Unix()
-		clockOffset, clockWarn := clockOffsetFromTemplate(now, tmpl.CurTime)
-		if clockWarn != "" && time.Since(lastClockWarn) > 5*time.Minute {
-			fmt.Printf("[%s] [!] Clock warning: %s\n", time.Now().Format("15:04:05"), clockWarn)
-			lastClockWarn = time.Now()
-		}
-		now += clockOffset
-		minTs := tmpl.CurTime
-		if tmpl.MinTime > minTs {
-			minTs = tmpl.MinTime
-		}
-		if minTs > now {
-			candidateBlock.Timestamp = minTs
-		} else {
-			candidateBlock.Timestamp = now
-		}
-		if wait := futureLimitWaitWithMinTime(tmpl.Height, candidateBlock.Timestamp, minTs, time.Now().Unix()+clockOffset); wait > 0 {
-			fmt.Printf("[%s] [!] Block #%d would be stamped %ds ahead of the node clock (limit %ds); pausing %ds instead of mining a block the network would reject. Check NTP on this machine and on the node.\n",
-				time.Now().Format("15:04:05"), tmpl.Height, candidateBlock.Timestamp-(time.Now().Unix()+clockOffset), core.MaxFutureTimestampSeconds(tmpl.Height), wait)
-			select {
-			case <-stopChan:
-				return
-			case <-time.After(time.Duration(wait) * time.Second):
-			}
-			continue
-		}
-		// 4. Randomize starting nonce partition
-		var startNonce int64
-		var nonceBytes [4]byte
-		if _, err := io.ReadFull(cryptoRand.Reader, nonceBytes[:]); err == nil {
-			startNonce = int64(binary.BigEndian.Uint32(nonceBytes[:]))
-		}
-
-		algo := candidateBlock.PoWAlgorithm()
-		diffFormatted := core.FormatDifficulty(targetInt)
-		diffRatio := core.TargetToDifficultyRatio(targetInt, tmpl.Height)
-		estNetHps := core.FormatHashrate(core.TargetToEstimatedNetworkHashrate(targetInt))
-		daaEngine := core.GetCurrentDAAEngineName(tmpl.Height)
-		prevPrefix := tmpl.PreviousBlockHash
-		if len(prevPrefix) > 12 {
-			prevPrefix = prevPrefix[:12]
-		}
-		fmt.Printf("[%s] [*] Mining Block #%d (%s) | Diff: %s (%.2fx) | Est Net: %s | DAA: %s | Prev: %s... | Txs: %d | Reward: %d %s\n",
-			time.Now().Format("15:04:05"), tmpl.Height, algo, diffFormatted, diffRatio, estNetHps, daaEngine, prevPrefix, len(txs), tmpl.CoinbaseValue/core.CoinUnit, core.ActiveTicker())
-
-		roundCtx, cancelRound := context.WithCancel(context.Background())
-		solutionChan := make(chan core.Block, 1)
-		slots := NewWorkerSlotManager(numThreads)
-		var wg sync.WaitGroup
-		var logErrOnce sync.Once
-
-		// Spawn worker goroutines partitioned across CPU threads with contiguous positive nonce ranges
-		targetBytes, targetValid := bigIntToTargetBytes32(targetInt)
-		powMode := resolveMinerPoWMode(candidateBlock.Index, algo)
-		netID := core.NetworkID()
-		const workerNonceSpan int64 = 1 << 36
-		const fastBatchLimit int64 = 8192
-
-		for i := 0; i < numThreads; i++ {
-			wg.Add(1)
-			go func(workerID int) {
-				defer wg.Done()
-				if roundCtx.Err() != nil {
-					return
-				}
-				b := candidateBlock
-				b.Nonce = startNonce + int64(workerID)*workerNonceSpan
-				var localBatch int64
-				batchLimit := fastBatchLimit
-				if powMode == powModeArmaxHashV1 { // ArmaxHash v1 memory-hard
-					batchLimit = 1
-				}
-
-				hasher, hErr := powjob.NewHasher(netID, powMode, buildHeaderPrefixBytes(&b), buildHeaderSuffixBytes(&b))
-				if hErr != nil {
-					logErrOnce.Do(func() {
-						fmt.Printf("[%s] [!] Hash init error on block #%d: %v\n",
-							time.Now().Format("15:04:05"), b.Index, hErr)
-					})
-					cancelRound()
-					return
-				}
-
-				for {
-					if localBatch >= batchLimit {
-						slots.AddHashes(workerID, uint64(localBatch))
-						localBatch = 0
-						select {
-						case <-roundCtx.Done():
-							return
-						case <-stopChan:
-							return
-						default:
-						}
-						if curTime := time.Now().Unix() + clockOffset; curTime > b.Timestamp {
-							if tmpl.MaxTime > 0 && curTime > tmpl.MaxTime {
-								// Round expired (e.g. crossing ASERT 15s window, TEDR 1,200s boundary, or future limit).
-								// Cancel current round so poller immediately refreshes template.
-								cancelRound()
-								return
-							}
-							if !core.IsASERTActive(b.Index) {
-								b.Timestamp = curTime
-								_ = hasher.UpdatePrefix(buildHeaderPrefixBytes(&b))
-							}
-						}
-					}
-
-					hashBytes, err := hasher.HashNonce(b.Nonce)
-					if err != nil {
-						logErrOnce.Do(func() {
-							fmt.Printf("[%s] [!] Hash computation error on block #%d: %v (aborting round to prevent spinning)\n",
-								time.Now().Format("15:04:05"), b.Index, err)
-						})
-						cancelRound()
-						return
-					}
-					localBatch++
-					if targetValid && hashBytesMeetTarget32(&hashBytes, &targetBytes) {
-						b.Hash = hex.EncodeToString(hashBytes[:])
-						slots.AddHashes(workerID, uint64(localBatch))
-						select {
-						case solutionChan <- b:
-						default:
-						}
-						cancelRound()
-						return
-					}
-					b.Nonce++
-				}
-			}(i)
-		}
-
-		// Telemetry reporter: Prints live sliding-EMA hashrate to miner console at configured statsinterval
-		go func() {
-			intervalSec := *statsIntervalPtr
-			if intervalSec <= 0 {
-				intervalSec = 10
-			}
-			ticker := time.NewTicker(time.Duration(intervalSec) * time.Second)
-			defer ticker.Stop()
-			roundStart := time.Now()
-			ema := NewSlidingEMA(0.3)
-			ema.Reset(0, roundStart)
-			for {
-				select {
-				case <-roundCtx.Done():
-					return
-				case <-stopChan:
-					return
-				case <-ticker.C:
-					nowTick := time.Now()
-					elapsed := nowTick.Sub(roundStart).Seconds()
-					h := slots.TotalHashes()
-					_, hps := ema.Update(h, nowTick)
-					if elapsed > 0 {
-						rateStr := fmt.Sprintf("%.2f kH/s", hps/1000.0)
-						if hps >= 1_000_000.0 {
-							rateStr = fmt.Sprintf("%.2f MH/s", hps/1_000_000.0)
-						} else if hps < 1000.0 {
-							rateStr = fmt.Sprintf("%.2f H/s", hps)
-						}
-						fmt.Printf("[%s] [ Mining] Block #%d | %d threads | %s (Total: %d hashes, %ds)\n",
-							nowTick.Format("15:04:05"), tmpl.Height, numThreads, rateStr, h, int(elapsed))
-					}
-				}
-			}
-		}()
-
-		// Tip poller: Detects when network advances or another block is mined
-		go func() {
-			pollTicker := time.NewTicker(5 * time.Second)
-			defer pollTicker.Stop()
-			for {
-				select {
-				case <-roundCtx.Done():
-					return
-				case <-stopChan:
-					return
-				case <-pollTicker.C:
-					checkTmpl, err := fetchBlockTemplate(client, activeDaemon, creds.mineKey, creds.rpcUser, creds.rpcPass)
-					if err == nil && checkTmpl != nil {
-						if checkTmpl.Height != tmpl.Height || checkTmpl.PreviousBlockHash != tmpl.PreviousBlockHash || checkTmpl.Target != tmpl.Target || checkTmpl.Difficulty != tmpl.Difficulty {
-							if checkTmpl.Target != tmpl.Target || checkTmpl.Difficulty != tmpl.Difficulty {
-								fmt.Printf("[%s] [INFO Target/Difficulty Update] Network target changed for #%d (diff %s -> %s)! Updating template...\n",
-									time.Now().Format("15:04:05"), checkTmpl.Height, templateDifficulty(tmpl), templateDifficulty(checkTmpl))
-							} else {
-								fmt.Printf("[%s] [INFO New Tip Detected] Block tip advanced to #%d! Updating template...\n",
-									time.Now().Format("15:04:05"), checkTmpl.Height)
-							}
-							cancelRound()
-							return
-						}
-					}
-				}
-			}
-		}()
-
-		// Await solution, shutdown, or stale round cancellation
-		select {
-		case solvedBlock := <-solutionChan:
-			cancelRound()
-			wg.Wait()
-			timestamp := time.Now().Format("15:04:05")
-			hashPrefix := solvedBlock.Hash
-			if len(hashPrefix) > 16 {
-				hashPrefix = hashPrefix[:16] + "..."
-			}
-			fmt.Printf("[%s] [OK BLOCK SOLVED!] Height #%d | Hash: %s | Nonce: %d | Diff: %s\n",
-				timestamp, solvedBlock.Index, hashPrefix, solvedBlock.Nonce, core.FormatDifficulty(solvedBlock.GetTarget()))
-
-			res, err := submitSolvedBlock(client, activeDaemon, solvedBlock, creds.mineKey, creds.rpcUser, creds.rpcPass)
-			if err != nil {
-				fmt.Printf("[%s] [- STALE/ERROR] Submission notice from %s: %v\n",
-					time.Now().Format("15:04:05"), safeDaemon, err)
-			} else if res.Status == "accepted" {
-				fmt.Printf("[%s] [OK ACCEPTED] Block #%d accepted by node %s | Hash: %s | Reward: %d %s\n",
-					time.Now().Format("15:04:05"), res.Height, safeDaemon, hashPrefix, tmpl.CoinbaseValue/core.CoinUnit, core.ActiveTicker())
-			} else {
-				fmt.Printf("[%s] [- REJECTED] Block #%d rejected by %s: %s\n",
-					time.Now().Format("15:04:05"), solvedBlock.Index, safeDaemon, res.Message)
-			}
-
-		case <-stopChan:
-			cancelRound()
-			wg.Wait()
-			fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-			return
-
-		case <-roundCtx.Done():
-			// Round cancelled due to new network tip
-			wg.Wait()
-		}
-
-		select {
-		case <-stopChan:
-			fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-			return
-		case <-time.After(time.Duration(*delayPtr) * time.Millisecond):
-		}
-	}
+	auth := daemonAuth{mineKey: creds.mineKey, user: creds.rpcUser, pass: creds.rpcPass}
+	newSoloMiner(client, parsedDaemons, auth, minerAddress, numThreads,
+		time.Duration(*statsIntervalPtr)*time.Second, time.Duration(*delayPtr)*time.Millisecond).run(stopChan)
 }
-
-var errNodeSyncing = errors.New("node is still synchronizing blockchain")
 
 const maxCookieFileBytes = 4096
 
@@ -1150,82 +829,6 @@ func guardDaemonCredentials(daemons []string, cookieAutoLoaded *bool, key, user,
 	return nil
 }
 
-// fetchBlockTemplate queries the daemon for a new mining block candidate
-func fetchBlockTemplate(client *http.Client, daemonURL, key, user, pass string) (*BlockTemplate, error) {
-	req, err := http.NewRequest("GET", daemonURL+"/getblocktemplate", nil)
-	if err != nil {
-		return nil, err
-	}
-	if err := rpcauth.SetMineKey(req, key); err != nil {
-		return nil, err
-	}
-	if user != "" && pass != "" {
-		if err := rpcauth.SetBasicAuth(req, user, pass); err != nil {
-			return nil, err
-		}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusServiceUnavailable {
-		var syncErr struct {
-			Message string `json:"message"`
-		}
-		_ = json.NewDecoder(resp.Body).Decode(&syncErr)
-		if syncErr.Message != "" {
-			return nil, fmt.Errorf("%w: %s", errNodeSyncing, syncErr.Message)
-		}
-		return nil, errNodeSyncing
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	var tmpl BlockTemplate
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&tmpl); err != nil {
-		return nil, err
-	}
-	return &tmpl, nil
-}
-
-// submitSolvedBlock sends a solved PoW block to the daemon node via /block/submit
-func submitSolvedBlock(client *http.Client, daemonURL string, block core.Block, key, user, pass string) (*SubmitBlockResponse, error) {
-	payload, err := json.Marshal(block)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequest("POST", daemonURL+"/block/submit", bytes.NewBuffer(payload))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if err := rpcauth.SetMineKey(req, key); err != nil {
-		return nil, err
-	}
-	if user != "" && pass != "" {
-		if err := rpcauth.SetBasicAuth(req, user, pass); err != nil {
-			return nil, err
-		}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	var res SubmitBlockResponse
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&res)
-	if resp.StatusCode != http.StatusOK {
-		if res.Message != "" {
-			return &res, fmt.Errorf("%s (HTTP %d)", res.Message, resp.StatusCode)
-		}
-		return &res, fmt.Errorf("rejected with HTTP %d", resp.StatusCode)
-	}
-	return &res, nil
-}
-
 // runRemoteMiningLoop executes delegated mining on the remote daemon via POST /mine (legacy fallback)
 func runRemoteMiningLoop(stopChan chan os.Signal, parsedDaemons []string, minerAddress string, threads int, key, user, pass string, delayMs int) {
 	client := &http.Client{}
@@ -1249,44 +852,12 @@ func runRemoteMiningLoop(stopChan chan os.Signal, parsedDaemons []string, minerA
 
 		activeDaemon := parsedDaemons[currentDaemonIdx]
 		safeDaemon := rpcauth.SanitizeURL(activeDaemon)
-		mineURL := fmt.Sprintf("%s/mine", activeDaemon)
-
-		payload := map[string]interface{}{
+		postPayload, _ := json.Marshal(map[string]interface{}{
 			"miner":   minerAddress,
 			"threads": threads,
-		}
-		postPayload, _ := json.Marshal(payload)
+		})
 
 		reqCtx, cancelReq := context.WithTimeout(loopCtx, 15*time.Minute)
-
-		req, err := http.NewRequestWithContext(reqCtx, "POST", mineURL, bytes.NewBuffer(postPayload))
-		if err != nil {
-			cancelReq()
-			fmt.Printf("[-] Failed to create request: %v\n", err)
-			select {
-			case <-loopCtx.Done():
-				fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-				return
-			case <-time.After(2 * time.Second):
-			}
-			continue
-		}
-		req.Header.Set("Content-Type", "application/json")
-		authErr := rpcauth.SetMineKey(req, key)
-		if authErr == nil && user != "" && pass != "" {
-			authErr = rpcauth.SetBasicAuth(req, user, pass)
-		}
-		if authErr != nil {
-			cancelReq()
-			fmt.Printf("[-] %v\n", authErr)
-			select {
-			case <-loopCtx.Done():
-				fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-				return
-			case <-time.After(5 * time.Second):
-			}
-			continue
-		}
 
 		timestamp := time.Now().Format("15:04:05")
 		fmt.Printf("[%s] [*] Requesting block mining from %s (reward -> %s...)\n", timestamp, safeDaemon, minerAddress[:12])
@@ -1309,7 +880,9 @@ func runRemoteMiningLoop(stopChan chan os.Signal, parsedDaemons []string, minerA
 			}
 		}()
 
-		resp, err := client.Do(req)
+		// The response to a successful request carries the mined block.
+		status, body, err := callDaemon(reqCtx, client, http.MethodPost, activeDaemon+"/mine", postPayload,
+			daemonAuth{mineKey: key, user: user, pass: pass}, maxBlockResponseBytes)
 		close(waitDone)
 		cancelReq()
 		if err != nil {
@@ -1317,7 +890,7 @@ func runRemoteMiningLoop(stopChan chan os.Signal, parsedDaemons []string, minerA
 				fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
 				return
 			}
-			fmt.Printf("[-] Daemon node %s is unreachable: %v\n", safeDaemon, err)
+			fmt.Printf("[-] Daemon node %s cannot be used: %v\n", safeDaemon, err)
 			waitDur := 5 * time.Second
 			if len(parsedDaemons) > 1 {
 				currentDaemonIdx = (currentDaemonIdx + 1) % len(parsedDaemons)
@@ -1336,18 +909,17 @@ func runRemoteMiningLoop(stopChan chan os.Signal, parsedDaemons []string, minerA
 		}
 
 		var result MineResponse
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result)
-		resp.Body.Close()
+		_ = json.Unmarshal(body, &result)
 
 		if loopCtx.Err() != nil {
 			fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
 			return
 		}
 
-		if resp.StatusCode == http.StatusOK && result.Status == "success" {
+		if status == http.StatusOK && result.Status == "success" {
 			timestamp := time.Now().Format("15:04:05")
 			fmt.Printf("[%s] [OK] Block mined on %s! Reward to: %s...\n", timestamp, safeDaemon, minerAddress[:12])
-		} else if resp.StatusCode == http.StatusServiceUnavailable {
+		} else if status == http.StatusServiceUnavailable {
 			timestamp := time.Now().Format("15:04:05")
 			msg := result.Message
 			if msg == "" {
@@ -1363,9 +935,9 @@ func runRemoteMiningLoop(stopChan chan os.Signal, parsedDaemons []string, minerA
 			continue
 		} else {
 			if result.Message != "" {
-				fmt.Printf("[-] Mining notice from %s (HTTP %d): %s\n", safeDaemon, resp.StatusCode, result.Message)
+				fmt.Printf("[-] Mining notice from %s (HTTP %d): %s\n", safeDaemon, status, result.Message)
 			} else {
-				fmt.Printf("[-] Mining request rejected by %s (HTTP %d)\n", safeDaemon, resp.StatusCode)
+				fmt.Printf("[-] Mining request rejected by %s (HTTP %d)\n", safeDaemon, status)
 			}
 		}
 
@@ -1461,6 +1033,8 @@ type StratumJob struct {
 	CleanJobs   bool
 	Height      int
 	PoWAlgo     string
+
+	networkTarget [32]byte // Target as a number: a hash up to it is a block
 }
 
 // stratumTCPPrefix constructs the canonical pool TCP URI prefix at runtime.
@@ -1526,21 +1100,54 @@ func parseStratumPoolAddresses(raw string) []string {
 			trimmed = trimmed[len("tcp://"):]
 		}
 		trimmed = strings.TrimRight(trimmed, "/")
-		if strings.HasPrefix(strings.ToLower(trimmed), "localhost:") {
-			trimmed = "127.0.0.1:" + trimmed[len("localhost:"):]
+		if trimmed == "" {
+			continue
 		}
-		if trimmed != "" {
-			if _, _, err := net.SplitHostPort(trimmed); err != nil && !strings.Contains(trimmed, ":") {
-				if tlsPrefix != "" {
-					trimmed = trimmed + ":3334"
-				} else {
-					trimmed = trimmed + ":3333"
-				}
-			}
-			pools = append(pools, tlsPrefix+trimmed)
+		defaultPort := "3333"
+		if tlsPrefix != "" {
+			defaultPort = "3334"
 		}
+		pools = append(pools, tlsPrefix+normalizePoolHostPort(trimmed, defaultPort))
 	}
 	return pools
+}
+
+// normalizePoolHostPort adds the default port to an address without one and replaces localhost by
+// 127.0.0.1, because Windows may resolve it to an IPv6 address on which nothing listens. An IPv6
+// address may be written with or without brackets.
+func normalizePoolHostPort(address, defaultPort string) string {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		host, port = strings.TrimSuffix(strings.TrimPrefix(address, "["), "]"), defaultPort
+	}
+	if port == "" {
+		port = defaultPort
+	}
+	if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
+}
+
+// normalizeDaemonURL adds a missing scheme to a daemon URL and replaces localhost by 127.0.0.1 for
+// the same reason as normalizePoolHostPort. It returns "" for a blank value.
+func normalizeDaemonURL(raw string) string {
+	rest := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if rest == "" {
+		return ""
+	}
+	scheme := "http://"
+	for _, s := range []string{"http://", "https://"} {
+		if len(rest) >= len(s) && strings.EqualFold(rest[:len(s)], s) {
+			scheme, rest = s, rest[len(s):]
+			break
+		}
+	}
+	const localhost = "localhost:"
+	if len(rest) >= len(localhost) && strings.EqualFold(rest[:len(localhost)], localhost) {
+		rest = "127.0.0.1:" + rest[len(localhost):]
+	}
+	return scheme + rest
 }
 
 // stratumTLSPrefix reports the TLS scheme prefix of a pool endpoint, if it has one.
@@ -1568,8 +1175,10 @@ func stratumTransportWarning(poolEndpoint, password string) string {
 }
 
 // dialStratumEndpoint connects to a Stratum pool over TLS 1.2+ (stratum+ssl:// / stratum+tls://)
-// or plain TCP (host:port).
-func dialStratumEndpoint(poolEndpoint string, timeout time.Duration) (net.Conn, error) {
+// or plain TCP (host:port). The timeout includes the TLS handshake.
+func dialStratumEndpoint(ctx context.Context, poolEndpoint string, timeout time.Duration) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	trimmed := strings.TrimSpace(poolEndpoint)
 	lower := strings.ToLower(trimmed)
 	useTLS := false
@@ -1586,11 +1195,10 @@ func dialStratumEndpoint(poolEndpoint string, timeout time.Duration) (net.Conn, 
 		}
 	}
 	if useTLS {
-		return tls.DialWithDialer(&net.Dialer{Timeout: timeout}, "tcp", trimmed, &tls.Config{
-			MinVersion: tls.VersionTLS12,
-		})
+		dialer := &tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12}}
+		return dialer.DialContext(ctx, "tcp", trimmed)
 	}
-	return net.DialTimeout("tcp", trimmed, timeout)
+	return (&net.Dialer{}).DialContext(ctx, "tcp", trimmed)
 }
 
 // splitMinerWorker separates "<address>.<worker>" into base wallet address and worker name.
@@ -1628,7 +1236,6 @@ func floatDifficultyToTarget(diff float64) *big.Int {
 	return target
 }
 
-// parseStratumNotify decodes the params array of a pool work notification message into a StratumJob.
 // parseStratumNTime parses the ntime field of a work notification. The pool contract is Unix
 // seconds in hexadecimal (as armminer also sends it back on submit), with an optional 0x prefix.
 // Decimal is not accepted: every decimal string is also valid hex, so guessing between the two
@@ -1645,9 +1252,30 @@ func parseStratumNTime(ntime string) (int64, bool) {
 	return ts, true
 }
 
+// maxStratumJobIDLength is far above what pools use. The ID is sent back with every share.
+const maxStratumJobIDLength = 128
+
+// isStratumJobID reports whether id can be printed and sent back as it is.
+func isStratumJobID(id string) bool {
+	if id == "" || len(id) > maxStratumJobIDLength {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if id[i] <= ' ' || id[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// parseStratumNotify decodes the params array of a pool work notification message into a StratumJob.
+//
+// The hashes, the pool address, and the target become fields of the block header, which are
+// separated by colons and not escaped. A value that contained a colon would shift the fields after
+// it, and the miner would hash something other than the block that it shows and reports.
 func parseStratumNotify(params []interface{}) (*StratumJob, error) {
-	if len(params) < 6 {
-		return nil, fmt.Errorf("work notification requires at least 6 params, got %d", len(params))
+	if len(params) < 8 {
+		return nil, fmt.Errorf("work notification requires at least 8 params, got %d", len(params))
 	}
 	jobID, _ := params[0].(string)
 	prevHash, _ := params[1].(string)
@@ -1656,42 +1284,47 @@ func parseStratumNotify(params []interface{}) (*StratumJob, error) {
 	targetHex, _ := params[4].(string)
 	ntimeStr, _ := params[5].(string)
 
-	if jobID == "" || strings.TrimSpace(prevHash) == "" || merkleRoot == "" || poolAddr == "" || targetHex == "" {
-		return nil, errors.New("work notification contains empty mandatory fields")
+	if !isStratumJobID(jobID) {
+		return nil, fmt.Errorf("work notification has an unusable job ID %.40q", jobID)
+	}
+	if !core.IsCanonicalTargetHex(prevHash) || !core.IsCanonicalTargetHex(merkleRoot) {
+		return nil, fmt.Errorf("work notification hashes are not 64 lowercase hex characters: %.80q, %.80q", prevHash, merkleRoot)
+	}
+	if !core.ValidateAddress(poolAddr) {
+		return nil, fmt.Errorf("work notification has a pool address that is not valid on %s: %.100q", core.NetworkID(), poolAddr)
 	}
 
-	targetInt, ok := new(big.Int).SetString(strings.TrimSpace(targetHex), 16)
-	if !ok || targetInt == nil || targetInt.Sign() <= 0 || targetInt.Cmp(core.MaxTarget256) > 0 {
-		return nil, fmt.Errorf("work notification has out-of-range target %q", targetHex)
+	targetInt, ok := new(big.Int).SetString(targetHex, 16)
+	if !ok || len(targetHex) > 64 || targetHex[0] == '+' || targetInt.Sign() <= 0 {
+		return nil, fmt.Errorf("work notification has out-of-range target %.80q", targetHex)
 	}
+	networkTarget, _ := bigIntToTargetBytes32(targetInt)
 
+	// The target belongs to exactly this second (see newCandidateBlock), so there is no substitute
+	// for a missing time.
 	timestamp, ok := parseStratumNTime(ntimeStr)
 	if !ok {
-		timestamp = time.Now().Unix()
+		return nil, fmt.Errorf("work notification has an unusable ntime %.40q", ntimeStr)
 	}
 
 	cleanJobs := true
-	if len(params) >= 7 {
-		if c, ok := params[6].(bool); ok {
-			cleanJobs = c
-		}
+	if c, ok := params[6].(bool); ok {
+		cleanJobs = c
 	}
 
 	var height int
-	if len(params) >= 8 {
-		switch v := params[7].(type) {
-		case float64:
+	switch v := params[7].(type) {
+	case float64:
+		if v >= 1 && v <= math.MaxInt32 && v == math.Trunc(v) {
 			height = int(v)
-		case int:
-			height = v
-		case int64:
-			height = int(v)
-		case string:
-			height, _ = strconv.Atoi(v)
+		}
+	case string:
+		if n, err := strconv.ParseInt(v, 10, 32); err == nil {
+			height = int(n)
 		}
 	}
-	if height < 0 {
-		return nil, fmt.Errorf("work notification contains negative height %d", height)
+	if height < 1 {
+		return nil, fmt.Errorf("work notification has no usable block height: %.40q", fmt.Sprint(params[7]))
 	}
 
 	powAlgo := ""
@@ -1709,6 +1342,8 @@ func parseStratumNotify(params []interface{}) (*StratumJob, error) {
 		CleanJobs:   cleanJobs,
 		Height:      height,
 		PoWAlgo:     powAlgo,
+
+		networkTarget: networkTarget,
 	}, nil
 }
 
@@ -1851,472 +1486,5 @@ func stratumExtraNonce1Warning(extraNonce1 string) string {
 			v, stratumNonceEn1Mask+1, stratumNonceEn1Bits, stratumNonceEn1Mask+1)
 	default:
 		return ""
-	}
-}
-
-// testStratumPoolConnection performs a dry-run TCP/TLS dial, mining.subscribe, and mining.authorize check.
-func testStratumPoolConnection(poolHostPort, minerAddress, workerName, password string) error {
-	conn, err := dialStratumEndpoint(poolHostPort, 10*time.Second)
-	if err != nil {
-		return fmt.Errorf("failed to connect to %s: %w", poolHostPort, err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-
-	reader := bufio.NewReader(conn)
-	sendRPC := func(id int, method string, params []interface{}) error {
-		payload, err := json.Marshal(map[string]interface{}{
-			"id":     id,
-			"method": method,
-			"params": params,
-		})
-		if err != nil {
-			return err
-		}
-		_, err = conn.Write(append(payload, '\n'))
-		return err
-	}
-
-	readResponseByID := func(expectedID int) (*StratumMessage, error) {
-		for {
-			line, err := readBoundedStratumLine(reader, maxStratumLineBytes)
-			if err != nil {
-				return nil, err
-			}
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			var msg StratumMessage
-			if err := json.Unmarshal([]byte(line), &msg); err != nil {
-				continue
-			}
-			if idFloat, ok := msg.ID.(float64); ok && int(idFloat) == expectedID {
-				return &msg, nil
-			}
-		}
-	}
-
-	if err := sendRPC(1, stratumRPCMethod("subscribe"), []interface{}{"armminer/" + core.Version}); err != nil {
-		return fmt.Errorf("subscribe send failed: %w", err)
-	}
-	subResp, err := readResponseByID(1)
-	if err != nil {
-		return fmt.Errorf("subscribe response failed: %w", err)
-	}
-	if subResp.Error != nil {
-		return fmt.Errorf("subscribe error: %v", subResp.Error)
-	}
-
-	if password == "" {
-		password = "x"
-	}
-	fullUser := minerAddress
-	if workerName != "" {
-		fullUser = minerAddress + "." + workerName
-	}
-	if err := sendRPC(2, stratumRPCMethod("authorize"), []interface{}{fullUser, password}); err != nil {
-		return fmt.Errorf("authorize send failed: %w", err)
-	}
-	authResp, err := readResponseByID(2)
-	if err != nil {
-		return fmt.Errorf("authorize response failed: %w", err)
-	}
-	if authResp.Error != nil {
-		return fmt.Errorf("authorize rejected: %v", authResp.Error)
-	}
-	if ok, isBool := authResp.Result.(bool); !isBool || !ok {
-		return fmt.Errorf("authorize returned non-true result: %v", authResp.Result)
-	}
-	return nil
-}
-
-// runStratumMiningLoop maintains persistent Stratum TCP connections with automatic failover across pools.
-func runStratumMiningLoop(stopChan <-chan os.Signal, pools []string, minerAddress, workerName, password string, numThreads, statsIntervalSec int) {
-	if len(pools) == 0 {
-		return
-	}
-	for _, pool := range pools {
-		if warn := stratumTransportWarning(pool, password); warn != "" {
-			fmt.Fprintln(os.Stderr, warn)
-		}
-	}
-	currentPoolIdx := 0
-	for {
-		select {
-		case <-stopChan:
-			fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-			return
-		default:
-		}
-
-		activePool := pools[currentPoolIdx]
-		err := runStratumMiningSession(stopChan, activePool, minerAddress, workerName, password, numThreads, statsIntervalSec, 0)
-		select {
-		case <-stopChan:
-			fmt.Println("\n[!] Miner shutdown requested. Stopping cleanly...")
-			return
-		default:
-		}
-
-		if err != nil {
-			fmt.Printf("[-] Stratum connection to %s ended: %v\n", activePool, err)
-		}
-		if len(pools) > 1 {
-			currentPoolIdx = (currentPoolIdx + 1) % len(pools)
-			fmt.Printf("[ Auto-Failover] Switching to Stratum pool: %s\n", pools[currentPoolIdx])
-			time.Sleep(2 * time.Second)
-		} else {
-			fmt.Println("[*] Reconnecting to Stratum pool in 3 seconds...")
-			time.Sleep(3 * time.Second)
-		}
-	}
-}
-
-// runStratumMiningSession executes a single Stratum v1 TCP session against poolHostPort.
-// If maxAcceptedShares > 0, the session returns nil once at least maxAcceptedShares shares are accepted by the pool (used for deterministic testing).
-func runStratumMiningSession(stopChan <-chan os.Signal, poolHostPort, minerAddress, workerName, password string, numThreads, statsIntervalSec int, maxAcceptedShares int64) error {
-	conn, err := dialStratumEndpoint(poolHostPort, 10*time.Second)
-	if err != nil {
-		return fmt.Errorf("dial failed: %w", err)
-	}
-	defer conn.Close()
-
-	var writeMu sync.Mutex
-	var reqIDCounter int64 = 2
-
-	sendJSON := func(payload map[string]interface{}) error {
-		data, err := json.Marshal(payload)
-		if err != nil {
-			return err
-		}
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		_, err = conn.Write(append(data, '\n'))
-		return err
-	}
-
-	fullWorker := minerAddress
-	if workerName != "" {
-		fullWorker = minerAddress + "." + workerName
-	}
-	if password == "" {
-		password = "x"
-	}
-
-	// 1. Send subscribe and authorize requests
-	if err := sendJSON(map[string]interface{}{
-		"id":     1,
-		"method": stratumRPCMethod("subscribe"),
-		"params": []interface{}{"armminer/" + core.Version},
-	}); err != nil {
-		return fmt.Errorf("subscribe write error: %w", err)
-	}
-
-	if err := sendJSON(map[string]interface{}{
-		"id":     2,
-		"method": stratumRPCMethod("authorize"),
-		"params": []interface{}{fullWorker, password},
-	}); err != nil {
-		return fmt.Errorf("authorize write error: %w", err)
-	}
-
-	type stratumTargetSnap struct {
-		diff  float64
-		bytes [32]byte
-		valid bool
-	}
-
-	var (
-		stateMu          sync.RWMutex
-		extraNonce1      string
-		activeJobID      string
-		jobSeq           int64
-		initTarget       = floatDifficultyToTarget(1.0)
-		initBytes, valid = bigIntToTargetBytes32(initTarget)
-		targetSnapshot   atomic.Pointer[stratumTargetSnap]
-		activeCancel     context.CancelFunc
-		workerWG         sync.WaitGroup
-		slots            = NewWorkerSlotManager(numThreads)
-		acceptedShares   int64
-		rejectedShares   int64
-	)
-	targetSnapshot.Store(&stratumTargetSnap{diff: 1.0, bytes: initBytes, valid: valid})
-
-	sessionCtx, cancelSession := context.WithCancel(context.Background())
-	defer func() {
-		cancelSession()
-		stateMu.Lock()
-		if activeCancel != nil {
-			activeCancel()
-		}
-		stateMu.Unlock()
-		_ = conn.Close()
-		workerWG.Wait()
-	}()
-
-	go func() {
-		select {
-		case <-stopChan:
-			cancelSession()
-			_ = conn.Close()
-		case <-sessionCtx.Done():
-		}
-	}()
-
-	// Telemetry goroutine
-	if statsIntervalSec <= 0 {
-		statsIntervalSec = 10
-	}
-	go func() {
-		ticker := time.NewTicker(time.Duration(statsIntervalSec) * time.Second)
-		defer ticker.Stop()
-		ema := NewSlidingEMA(0.3)
-		ema.Reset(0, time.Now())
-		for {
-			select {
-			case <-sessionCtx.Done():
-				return
-			case <-ticker.C:
-				h := slots.TotalHashes()
-				acc := atomic.LoadInt64(&acceptedShares)
-				rej := atomic.LoadInt64(&rejectedShares)
-				curDiff := targetSnapshot.Load().diff
-				_, hps := ema.Update(h, time.Now())
-				fmt.Printf("[%s] [Stratum] %.2f H/s | Diff: %.4f | Shares: %d accepted, %d rejected\n",
-					time.Now().Format("15:04:05"), hps, curDiff, acc, rej)
-			}
-		}
-	}()
-
-	startJobWorkers := func(job *StratumJob) {
-		stateMu.Lock()
-		if activeJobID == job.JobID && activeCancel != nil {
-			stateMu.Unlock()
-			return
-		}
-		if activeCancel != nil {
-			activeCancel()
-		}
-		stateMu.Unlock()
-		workerWG.Wait()
-
-		stateMu.Lock()
-		if sessionCtx.Err() != nil {
-			stateMu.Unlock()
-			return
-		}
-		jobCtx, jobCancel := context.WithCancel(sessionCtx)
-		activeCancel = jobCancel
-		activeJobID = job.JobID
-		en1 := extraNonce1
-		stateMu.Unlock()
-		curDiff := targetSnapshot.Load().diff
-
-		const maxSafeStratumNonceMask int64 = (1 << 52) - 1
-		seqOffset := ((atomic.AddInt64(&jobSeq, 1) - 1) & 0xfff) << 20
-		baseNonce := (deriveSessionNonceBase(en1) + seqOffset) & maxSafeStratumNonceMask
-		fmt.Printf("[%s] [Stratum Job] Height #%d (%s) | Job: %s | Pool Diff: %.4f\n",
-			time.Now().Format("15:04:05"), job.Height, job.PoWAlgo, job.JobID, curDiff)
-
-		var roundNonceCounter uint64
-		powMode := resolveMinerPoWMode(job.Height, job.PoWAlgo)
-		netID := core.NetworkID()
-		const fastBatchLimit int64 = 8192
-
-		for i := 0; i < numThreads; i++ {
-			workerWG.Add(1)
-			go func(workerID int) {
-				defer workerWG.Done()
-				if jobCtx.Err() != nil {
-					return
-				}
-				b := core.Block{
-					Index:      job.Height,
-					Timestamp:  job.Timestamp,
-					PrevHash:   job.PrevHash,
-					MerkleRoot: job.MerkleRoot,
-					Miner:      job.PoolAddress,
-					Target:     job.Target,
-					Nonce:      baseNonce + int64(workerID),
-				}
-				stride := int64(numThreads)
-				batchLimit := fastBatchLimit
-				if powMode == powModeArmaxHashV1 {
-					batchLimit = 1
-				}
-				var localBatch int64
-				var lastSubmit time.Time
-
-				hasher, hErr := powjob.NewHasher(netID, powMode, buildHeaderPrefixBytes(&b), buildHeaderSuffixBytes(&b))
-				if hErr != nil {
-					return
-				}
-
-				snap := targetSnapshot.Load()
-				localTargetBytes := snap.bytes
-				localTargetValid := snap.valid
-
-				for {
-					if localBatch >= batchLimit {
-						slots.AddHashes(workerID, uint64(localBatch))
-						localBatch = 0
-						if jobCtx.Err() != nil {
-							return
-						}
-						snap = targetSnapshot.Load()
-						localTargetBytes = snap.bytes
-						localTargetValid = snap.valid
-					}
-
-					hashBytes, err := hasher.HashNonce(b.Nonce)
-					if err != nil {
-						return
-					}
-					localBatch++
-
-					if localTargetValid && hashBytesMeetTarget32(&hashBytes, &localTargetBytes) {
-						latestSnap := targetSnapshot.Load()
-						localTargetBytes = latestSnap.bytes
-						localTargetValid = latestSnap.valid
-
-						if latestSnap.valid && hashBytesMeetTarget32(&hashBytes, &latestSnap.bytes) {
-							slots.AddHashes(workerID, uint64(localBatch))
-							localBatch = 0
-							if jobCtx.Err() != nil {
-								return
-							}
-
-							// Guard against rapid socket flood during initial sub-diff synchronization
-							nowSubmit := time.Now()
-							if !lastSubmit.IsZero() && nowSubmit.Sub(lastSubmit) < 40*time.Millisecond {
-								time.Sleep(15 * time.Millisecond)
-							}
-							lastSubmit = time.Now()
-
-							en2Val := atomic.AddUint64(&roundNonceCounter, 1)
-							extraNonce2 := fmt.Sprintf("%08x", uint32(en2Val))
-							ntimeHex := fmt.Sprintf("%x", b.Timestamp)
-							nonceHex := fmt.Sprintf("0x%x", b.Nonce)
-							submitID := atomic.AddInt64(&reqIDCounter, 1)
-
-							if err := sendJSON(map[string]interface{}{
-								"id":     submitID,
-								"method": stratumRPCMethod("submit"),
-								"params": []interface{}{
-									fullWorker,
-									job.JobID,
-									extraNonce2,
-									ntimeHex,
-									nonceHex,
-								},
-							}); err != nil {
-								return
-							}
-						}
-					}
-
-					b.Nonce += stride
-				}
-			}(i)
-		}
-	}
-
-	reader := bufio.NewReader(conn)
-	for {
-		_ = conn.SetReadDeadline(time.Now().Add(stratumReadTimeout))
-		line, err := readBoundedStratumLine(reader, maxStratumLineBytes)
-		if err != nil {
-			if sessionCtx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("read error: %w", err)
-		}
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-
-		var msg StratumMessage
-		if err := json.Unmarshal([]byte(line), &msg); err != nil {
-			continue
-		}
-
-		// Handle server notifications
-		if msg.Method != "" {
-			switch msg.Method {
-			case stratumRPCMethod("set_difficulty"):
-				if len(msg.Params) > 0 {
-					var newDiff float64
-					switch v := msg.Params[0].(type) {
-					case float64:
-						newDiff = v
-					case int:
-						newDiff = float64(v)
-					case string:
-						newDiff, _ = strconv.ParseFloat(v, 64)
-					}
-					if newDiff > 0 && !math.IsInf(newDiff, 0) && !math.IsNaN(newDiff) {
-						tBytes, tValid := bigIntToTargetBytes32(floatDifficultyToTarget(newDiff))
-						targetSnapshot.Store(&stratumTargetSnap{diff: newDiff, bytes: tBytes, valid: tValid})
-					}
-				}
-			case stratumRPCMethod("notify"):
-				job, err := parseStratumNotify(msg.Params)
-				if err != nil {
-					fmt.Printf("[%s] [!] Ignoring malformed Stratum notify payload: %v\n", time.Now().Format("15:04:05"), err)
-				} else if job != nil {
-					startJobWorkers(job)
-				}
-			}
-			continue
-		}
-
-		// Handle JSON-RPC responses by ID
-		idInt := int64(-1)
-		if idFloat, ok := msg.ID.(float64); ok {
-			idInt = int64(idFloat)
-		}
-
-		switch idInt {
-		case 1: // subscribe response
-			if msg.Error != nil {
-				return fmt.Errorf("subscribe error: %v", msg.Error)
-			}
-			if resArr, ok := msg.Result.([]interface{}); ok && len(resArr) >= 2 {
-				if en1, ok := resArr[1].(string); ok {
-					stateMu.Lock()
-					extraNonce1 = en1
-					stateMu.Unlock()
-					if warn := stratumExtraNonce1Warning(en1); warn != "" {
-						fmt.Fprintln(os.Stderr, warn)
-					}
-				}
-			}
-		case 2: // authorize response
-			if msg.Error != nil {
-				return fmt.Errorf("authorize rejected: %v", msg.Error)
-			}
-			if ok, isBool := msg.Result.(bool); isBool && !ok {
-				return errors.New("authorize returned false")
-			}
-			fmt.Printf("[%s] [Stratum] Authorized worker %s on %s\n", time.Now().Format("15:04:05"), fullWorker, poolHostPort)
-		default:
-			if idInt > 2 {
-				if msg.Error == nil && msg.Result == true {
-					acc := atomic.AddInt64(&acceptedShares, 1)
-					curDiff := targetSnapshot.Load().diff
-					fmt.Printf("[%s] [Stratum Share] Accepted (#%d) | Diff: %.4f\n", time.Now().Format("15:04:05"), acc, curDiff)
-					if maxAcceptedShares > 0 && acc >= maxAcceptedShares {
-						cancelSession()
-						return nil
-					}
-				} else {
-					rej := atomic.AddInt64(&rejectedShares, 1)
-					fmt.Printf("[%s] [Stratum Share] Rejected (#%d): %v\n", time.Now().Format("15:04:05"), rej, msg.Error)
-				}
-			}
-		}
 	}
 }

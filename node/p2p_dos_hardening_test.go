@@ -3,6 +3,7 @@ package node
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,17 @@ func waitForServerRunning(t *testing.T, ps *PeerServer, timeout time.Duration) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("PeerServer did not reach ServerStateRunning within %v (state=%v)", timeout, ps.GetState())
+}
+
+// storeVerifiedPeers adds addrs to the address book as peers that completed a handshake, without
+// applying the address book limits.
+func storeVerifiedPeers(ps *PeerServer, addrs ...string) {
+	ps.Lock.Lock()
+	defer ps.Lock.Unlock()
+	for _, addr := range addrs {
+		ps.triedPeers[addr] = &PeerInfo{Address: addr, LastSeen: time.Now(), NetworkID: ps.getNetworkIDLocked()}
+	}
+	ps.rebuildPeersListLocked()
 }
 
 func appendTestDiff1Chain(t *testing.T, bc *core.Blockchain, count int, miner string) []core.Block {
@@ -165,10 +177,10 @@ func TestP2P_HandleConnectionP2PTOFUSnapshotRaceFree(t *testing.T) {
 	}
 }
 
-// TestP2P_RequestChainSyncStreamingClosesOnStop verifies that lagging-peer streaming connections in RequestChainSync/pushChainToPeer register into cycle.activeConns and abort promptly on Stop():
-// When RequestChainSync takes the else streaming branch to push blocks to a lagging peer,
-// the streaming connection is tracked in cycle.activeConns and Stop() forcibly closes it
-// and aborts the pacing loop without hanging until timeout.
+// TestP2P_RequestChainSyncStreamingClosesOnStop verifies that the push connection to a lagging peer registers into cycle.activeConns and aborts promptly on Stop():
+// When RequestChainSync finds that the peer is behind, it starts a tracked pushChainToPeer whose
+// connection is in cycle.activeConns, so Stop() forcibly closes it and aborts the pacing loop
+// without hanging until timeout.
 func TestP2P_RequestChainSyncStreamingClosesOnStop(t *testing.T) {
 	t.Setenv("ARMX_DATA_DIR", t.TempDir())
 	t.Setenv("ARMX_ALLOW_PRIVATE_PEERS", "1")
@@ -179,8 +191,8 @@ func TestP2P_RequestChainSyncStreamingClosesOnStop(t *testing.T) {
 	}
 	defer bc.Close()
 
-	// Append 25 fast diff-1 blocks so local tip is well ahead of mock peer height 0.
-	appendTestDiff1Chain(t, bc, 25, core.GenesisMiner)
+	// Append enough fast diff-1 blocks for a push of three messages to the mock peer at height 0.
+	appendTestDiff1Chain(t, bc, 2*SyncChunkSize+10, core.GenesisMiner)
 
 	mockDir := t.TempDir()
 	mockTLS, err := EnsureNodeTLSConfig(mockDir)
@@ -267,7 +279,17 @@ func TestP2P_RequestChainSyncStreamingClosesOnStop(t *testing.T) {
 						_, _ = secConn.Write(append(resp, '\n'))
 						continue
 					}
-					if msg.Type == "NEW_BLOCK" {
+					if msg.Type == "GET_FORKPOINT" {
+						resp, _ := json.Marshal(Message{
+							NetworkID: ps.GetNetworkID(),
+							Type:      "FORKPOINT_RESPONSE",
+							Payload:   ForkpointResponse{AncestorHeight: 0, AncestorHash: core.GenesisHash},
+						})
+						_ = secConn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+						_, _ = secConn.Write(append(resp, '\n'))
+						continue
+					}
+					if msg.Type == MsgPushBlocks {
 						streamOnce.Do(func() {
 							streamConnCh <- secConn
 							close(streamStarted)
@@ -289,7 +311,7 @@ func TestP2P_RequestChainSyncStreamingClosesOnStop(t *testing.T) {
 	select {
 	case <-streamStarted:
 	case <-time.After(5 * time.Second):
-		t.Fatal("RequestChainSync did not start streaming NEW_BLOCK to lagging mock peer")
+		t.Fatal("RequestChainSync did not start pushing blocks to the lagging mock peer")
 	}
 
 	stopStart := time.Now()
@@ -312,7 +334,7 @@ func TestP2P_RequestChainSyncStreamingClosesOnStop(t *testing.T) {
 	buf := make([]byte, 4096)
 	closedObserved := false
 	_ = sc.SetReadDeadline(time.Now().Add(1 * time.Second))
-	for i := 0; i < 64; i++ {
+	for i := 0; i < 256; i++ { // more than the rest of the push
 		_, rErr := sc.Read(buf)
 		if rErr != nil {
 			var ne net.Error
@@ -453,7 +475,7 @@ func TestP2P_ForkPushPerServerRaceFreeAndByteBounded(t *testing.T) {
 		t.Fatalf("expected oversized cumulative session for %s to be purged", cumAddr)
 	}
 	ps1.banLock.RLock()
-	cumScore := ps1.banScores[cumIP]
+	cumScore := ps1.banScores[cumIP].score
 	ps1.banLock.RUnlock()
 	if cumScore < 20 {
 		t.Fatalf("expected ban score >= 20 for exceeding MaxPushSessionBytes cumulatively, got %d", cumScore)
@@ -471,7 +493,7 @@ func TestP2P_ForkPushPerServerRaceFreeAndByteBounded(t *testing.T) {
 		t.Fatalf("expected oversized single push (>32 MiB) not to be staged")
 	}
 	ps1.banLock.RLock()
-	singleScore := ps1.banScores[singleIP]
+	singleScore := ps1.banScores[singleIP].score
 	ps1.banLock.RUnlock()
 	if singleScore < 20 {
 		t.Fatalf("expected ban score >= 20 for oversized single push, got %d", singleScore)
@@ -681,7 +703,7 @@ func TestP2P_GetDialablePeersCanonicalAndStrictSeedHostPin(t *testing.T) {
 
 	var phase atomic.Int32
 	ps.seedMu.Lock()
-	ps.resolveSeed = func(addr string, _ bool) []string {
+	ps.resolveSeed = func(_ context.Context, addr string, _ bool) []string {
 		switch phase.Load() {
 		case 0:
 			if strings.EqualFold(addr, seedA) {
@@ -1178,7 +1200,7 @@ func TestP2P_GetMempoolSharedNATAndLegacyPollingCompat(t *testing.T) {
 		t.Fatalf("expected HEIGHT_RESPONSE on healthy conn, got %q err=%v", hLine, err)
 	}
 	ps.banLock.RLock()
-	pipeBanScore := ps.banScores["pipe"]
+	pipeBanScore := ps.banScores["pipe"].score
 	ps.banLock.RUnlock()
 	if pipeBanScore != 0 {
 		t.Fatalf("GET_MEMPOOL throttle must not add ban score, got %d", pipeBanScore)
@@ -1214,7 +1236,7 @@ func TestP2P_GetMempoolSharedNATAndLegacyPollingCompat(t *testing.T) {
 		t.Fatalf("expected exact burst 6 allowed per IP, got %d", allowed)
 	}
 	ps.banLock.RLock()
-	spamBanScore := ps.banScores[spamIP]
+	spamBanScore := ps.banScores[spamIP].score
 	ps.banLock.RUnlock()
 	if spamBanScore != 0 {
 		t.Fatalf("expected BanScore == 0 on throttled IP spam, got %d", spamBanScore)
@@ -1341,11 +1363,7 @@ func TestP2P_RebroadcastMempool_DedupAndBoundedWorkers(t *testing.T) {
 		}
 	}
 
-	ps.Lock.Lock()
-	ps.Peers = []string{addrB, addrC}
-	ps.dialablePeers = []string{addrB, addrC}
-	ps.Lock.Unlock()
-
+	storeVerifiedPeers(ps, addrB, addrC)
 	ps.RebroadcastMempool()
 
 	// Wait briefly for in-flight writes on peerC's TCP socket to flush to listener counter.
@@ -1360,11 +1378,18 @@ func TestP2P_RebroadcastMempool_DedupAndBoundedWorkers(t *testing.T) {
 		t.Fatalf("expected 0 dials to pre-relayed peerB, got %d", bDials)
 	}
 
-	// Second immediate RebroadcastMempool call must deliver 0 duplicate txs to peerC.
+	// The next cycle continues with the 10 txs left over from the first one and wraps around; it and
+	// a further cycle must deliver 0 duplicate txs to peerC.
+	total := int32(len(allTxs))
+	ps.RebroadcastMempool()
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && receivedC.Load() < total {
+		time.Sleep(15 * time.Millisecond)
+	}
 	ps.RebroadcastMempool()
 	time.Sleep(60 * time.Millisecond)
-	if got := receivedC.Load(); got != maxRebroadcastTxsPerCycle {
-		t.Fatalf("expected 0 duplicate rebroadcasts on second cycle, total=%d want=%d", got, maxRebroadcastTxsPerCycle)
+	if got := receivedC.Load(); got != total {
+		t.Fatalf("peerC received %d txs after three cycles, want each of the %d txs once", got, total)
 	}
 }
 
@@ -1685,13 +1710,17 @@ func TestP2P_PeriodicGCPrunesExpiredMapsConcurrently(t *testing.T) {
 	ps.bannedIPs["expired-ban-ip"] = now.Add(-time.Minute)
 	ps.bannedIPs["active-ban-ip"] = now.Add(10 * time.Minute)
 	ps.rateTrackers["expired-tracker-ip"] = &peerRateTracker{lastRefill: now.Add(-20 * time.Minute)}
-	ps.rateTrackers["expired-score-ip"] = &peerRateTracker{lastRefill: now.Add(-2 * time.Hour)}
+	ps.rateTrackers["expired-score-ip"] = &peerRateTracker{lastRefill: now}
 	ps.rateTrackers["active-tracker-ip"] = &peerRateTracker{lastRefill: now}
 	ps.rateTrackers["active-score-ip"] = &peerRateTracker{lastRefill: now}
-	ps.banScores["expired-score-ip"] = 15
-	ps.banScores["missing-tracker-score-ip"] = 20
-	ps.banScores["active-score-ip"] = 25
-	ps.banScores["active-ban-ip"] = 100
+	ps.banScores["expired-score-ip"] = banScoreEntry{score: 15, updated: now.Add(-banScoreIdleTTL)}
+	ps.banScores["missing-tracker-score-ip"] = banScoreEntry{score: 20, updated: now.Add(-banScoreIdleTTL / 2)}
+	ps.banScores["active-score-ip"] = banScoreEntry{score: 25, updated: now}
+	ps.banScores["active-ban-ip"] = banScoreEntry{score: 100, updated: now.Add(-2 * banScoreIdleTTL)}
+	ps.handshakeTrackers = map[string]tokenBucket{
+		"expired-subnet": {last: now.Add(-inboundHandshakeIdleTTL)},
+		"active-subnet":  {last: now},
+	}
 	ps.skewStrikes["expired-skew-ip"] = []time.Time{now.Add(-20 * time.Minute)}
 	ps.skewStrikes["mixed-skew-ip"] = []time.Time{now.Add(-20 * time.Minute), now.Add(-time.Minute)}
 	ps.banLock.Unlock()
@@ -1755,13 +1784,16 @@ func TestP2P_PeriodicGCPrunesExpiredMapsConcurrently(t *testing.T) {
 		t.Fatal("expected active-tracker-ip to remain in rateTrackers")
 	}
 	if _, ok := ps.banScores["expired-score-ip"]; ok {
-		t.Fatal("expected idle expired-score-ip to be pruned from banScores")
+		t.Fatal("expected expired-score-ip to be pruned from banScores although its tracker is active")
 	}
-	if _, ok := ps.banScores["missing-tracker-score-ip"]; ok {
-		t.Fatal("expected missing-tracker-score-ip to be pruned from banScores")
+	if ps.banScores["missing-tracker-score-ip"].score != 20 {
+		t.Fatal("expected the recent score of an IP without a rate tracker to be preserved")
 	}
-	if ps.banScores["active-score-ip"] != 25 || ps.banScores["active-ban-ip"] != 100 {
+	if ps.banScores["active-score-ip"].score != 25 || ps.banScores["active-ban-ip"].score != 100 {
 		t.Fatal("expected active banScores entries to be preserved")
+	}
+	if _, ok := ps.handshakeTrackers["expired-subnet"]; ok || len(ps.handshakeTrackers) != 1 {
+		t.Fatalf("expected only active-subnet left in handshakeTrackers, got %v", ps.handshakeTrackers)
 	}
 	if _, ok := ps.skewStrikes["expired-skew-ip"]; ok {
 		t.Fatal("expected empty expired-skew-ip to be deleted from skewStrikes")
@@ -1819,7 +1851,7 @@ func TestP2P_PeriodicGCPrunesExpiredMapsConcurrently(t *testing.T) {
 		}
 	}
 	for i := 0; i < maxBanScores+25; i++ {
-		ps.banScores[fmt.Sprintf("cap-bs-%d", i)] = 1 + (i % 20)
+		ps.banScores[fmt.Sprintf("cap-bs-%d", i)] = banScoreEntry{score: 1 + (i % 20), updated: capNow}
 	}
 	ps.banLock.Unlock()
 

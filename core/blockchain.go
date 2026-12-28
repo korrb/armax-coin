@@ -6,6 +6,7 @@ import (
 	cryptoRand "crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -35,6 +36,15 @@ const (
 	MinRelayFee          = int64(1000)                   // Minimum relay fee: 1,000 Armoids (0.00001000 ARMX) [C-16]
 	MaxTxsPerSender      = 25                            // Maximum unconfirmed pending mempool txs per sender [C-16]
 	CoinbaseMaturity     = 100                           // Standard Coinbase maturity: 100 block confirmations required before coinbase rewards can be spent
+)
+
+const (
+	// TxRejectInvalidSignature is the AddTransaction message for a well-formed transaction whose
+	// signature does not verify. No node that checked the transaction would relay it.
+	TxRejectInvalidSignature = "Rejected: Digital signature is invalid"
+	// TxRejectNoncePrefix starts the AddTransaction message for a transaction that passed every check
+	// up to the nonce, which is not the sender's next one.
+	TxRejectNoncePrefix = "Rejected: Invalid transaction nonce"
 )
 
 type Blockchain struct {
@@ -629,7 +639,10 @@ func (bc *Blockchain) AddTransaction(tx Transaction) (bool, string) {
 	}
 
 	// 3. Cryptographic Signature verification (ML-DSA-65 NIST FIPS 204) before taking write lock [T5]
-	if !tx.Verify() {
+	if err := tx.VerifyWithError(); err != nil {
+		if errors.Is(err, ErrInvalidTxSignature) {
+			return false, TxRejectInvalidSignature
+		}
 		return false, "Rejected: Digital signature is invalid or does not match public key"
 	}
 
@@ -679,7 +692,7 @@ func (bc *Blockchain) AddTransaction(tx Transaction) (bool, string) {
 	// 6. Nonce sequence validation (strictly sequential: next tx must be currentPendingNonce + 1)
 	expectedNonce := bc.GetPendingNonceLocked(tx.Sender) + 1
 	if tx.Nonce != expectedNonce {
-		return false, fmt.Sprintf("Rejected: Invalid transaction nonce (Expected: %d, Got: %d)", expectedNonce, tx.Nonce)
+		return false, fmt.Sprintf(TxRejectNoncePrefix+" (Expected: %d, Got: %d)", expectedNonce, tx.Nonce)
 	}
 
 	// 7. Mempool capacity protection with tail-only fee eviction [C-16, C-21]
@@ -874,8 +887,22 @@ func (bc *Blockchain) SelectCandidateTransactionsLocked(maxTxs int, maxBytes int
 		currentSize = 258 // 194B canonical header + 64B framed Coinbase tx
 	}
 
-	simBalances := make(map[string]int64)
-	simNonces := make(map[string]int64)
+	// An account is loaded completely when it first appears, whether as sender or as recipient: a
+	// recipient can be the sender of a later transaction in the same block.
+	type simAccount struct{ balance, immature, nonce int64 }
+	accounts := make(map[string]*simAccount)
+	account := func(addrHex, address string) *simAccount {
+		acc, ok := accounts[addrHex]
+		if !ok {
+			acc = &simAccount{
+				balance:  bc.GetBalance(address),
+				immature: bc.GetImmatureBalanceLocked(address),
+				nonce:    bc.GetAccountNonce(address),
+			}
+			accounts[addrHex] = acc
+		}
+		return acc
+	}
 	seenHashes := make(map[string]struct{}, len(bc.Mempool))
 
 	for _, tx := range bc.Mempool {
@@ -911,29 +938,16 @@ func (bc *Blockchain) SelectCandidateTransactionsLocked(maxTxs int, maxBytes int
 			continue
 		}
 
-		if _, ok := simBalances[senderHex]; !ok {
-			imm := bc.GetImmatureBalanceLocked(tx.Sender)
-			spend := bc.GetBalance(tx.Sender) - imm
-			if spend < 0 {
-				spend = 0
-			}
-			simBalances[senderHex] = spend
-			simNonces[senderHex] = bc.GetAccountNonce(tx.Sender)
-		}
-
+		sender, recipient := account(senderHex, tx.Sender), account(recipHex, tx.Recipient)
 		totalCost := tx.Amount + tx.Fee
-		expectedNonce := simNonces[senderHex] + 1
-		if tx.Nonce != expectedNonce || simBalances[senderHex] < totalCost {
+		if tx.Nonce != sender.nonce+1 || sender.balance-sender.immature < totalCost ||
+			recipient.balance > MaxSupply-tx.Amount {
 			continue
 		}
 
-		simBalances[senderHex] -= totalCost
-		simNonces[senderHex] = tx.Nonce
-
-		if _, ok := simBalances[recipHex]; !ok {
-			simBalances[recipHex] = bc.GetBalance(tx.Recipient)
-		}
-		simBalances[recipHex] += tx.Amount
+		sender.balance -= totalCost
+		sender.nonce = tx.Nonce
+		recipient.balance += tx.Amount
 
 		seenHashes[txHash] = struct{}{}
 		currentSize += stepSize
