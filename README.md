@@ -42,6 +42,7 @@ Android · Windows · Linux · macOS
 
 ### Mining
 - Pool (stratum) or solo mining, with a choice of CPU threads
+- On Android: **Lite mode** (no wallet) from the start screen. Enter only a payout address; no recovery phrase or key is stored, and heat and battery limits stay on
 - Live hashrate chart, accepted shares and logs
 - Pool balance, block rewards and hashrate over 10 minutes, 1 hour and 24 hours
 

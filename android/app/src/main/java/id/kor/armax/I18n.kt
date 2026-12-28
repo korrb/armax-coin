@@ -3,6 +3,13 @@ package id.kor.armax
 val Languages = listOf("system", "en", "es", "ru", "id")
 
 private val words = mapOf(
+    "Mining only (no wallet)" to Pair("Solo minar (sin cartera)", "Только майнинг (без кошелька)"),
+    "Payout address" to Pair("Dirección de pago", "Адрес для выплат"),
+    "Invalid address" to Pair("Dirección no válida", "Неверный адрес"),
+    "Check the start and end: " to Pair("Revisa el inicio y el final: ", "Проверьте начало и конец: "),
+    "Never enter a seed phrase here." to Pair("Nunca escribas aquí una frase semilla.", "Никогда не вводите здесь сид-фразу."),
+    "The pool connection is not encrypted." to Pair("La conexión con el pool no está cifrada.", "Соединение с пулом не зашифровано."),
+    "Balance is complete once the node has synced." to Pair("El saldo se completa cuando el nodo termina de sincronizar.", "Баланс будет полным после синхронизации узла."),
     "History" to Pair("Historial", "История"),
     "Network" to Pair("Red", "Сеть"),
     "Home" to Pair("Inicio", "Главная"),

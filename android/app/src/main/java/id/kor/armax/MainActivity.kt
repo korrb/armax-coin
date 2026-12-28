@@ -224,6 +224,11 @@ fun Onboarding(done: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(24.dp))
+        if (!restoring) {
+            TextButton(onClick = { Look.setLite(ctx, true) }, enabled = !busy) {
+                Text(t("Mining saja (tanpa dompet)", "Mining only (no wallet)"))
+            }
+        }
         if (restoring) {
             OutlinedTextField(
                 phrase,

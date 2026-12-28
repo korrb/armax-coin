@@ -29,7 +29,7 @@ fun Root() {
     var address by remember { mutableStateOf(Wallet.address(ctx)) }
     var page by remember { mutableStateOf("home") }
     var banner by remember { mutableStateOf(true) }
-    val me = address ?: return Onboarding { address = Wallet.address(ctx) }
+    val me = address ?: return if (Look.lite) Lite() else Onboarding { address = Wallet.address(ctx) }
     BackHandler(page != "home") { page = "home" }
     val tabs = listOf(
         Triple("home", t("Beranda", "Home"), Icons.Default.Home), Triple("history", t("Riwayat", "History"), Icons.Default.History),
@@ -154,7 +154,7 @@ private fun HomePage(me: String, go: (String) -> Unit) {
 }
 
 @Composable
-private fun PoolSync(me: String) {
+fun PoolSync(me: String) {
     val isPool = prefs(LocalContext.current).getBoolean("pool", true)
     LaunchedEffect(me, isPool) {
         Live.pool = null
@@ -337,4 +337,4 @@ private suspend fun fetchPool(address: String): org.json.JSONObject? = kotlinx.c
     }.getOrNull()
 }
 
-private fun coins(armoids: Long) = java.math.BigDecimal.valueOf(armoids, 8).toPlainString()
+fun coins(armoids: Long) = java.math.BigDecimal.valueOf(armoids, 8).toPlainString()

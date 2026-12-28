@@ -140,10 +140,15 @@ class MinerService : Service() {
         var warm = false
         var lastChange = 0L
         try {
-            val address = Wallet.address(this) ?: return
+            // Lite: belum ada dompet, hanya alamat penerima; pengaman tidak bisa dimatikan
+            val wallet = Wallet.address(this)
+            val lite = wallet == null
+            val address = wallet ?: prefs(this).getString("liteAddress", null)?.takeIf { validAddress(it) } ?: return
+            val useNode = !lite || !prefs(this).getBoolean("pool", true)
+            fun unsafe(key: String) = !lite && prefs(this).getBoolean(key, false)
             val dir = Bin.dataDir(this).absolutePath
             Live.blocks = prefs(this).getInt("blocks", 0)
-            Live.status = "Menyalakan node"
+            Live.status = if (useNode) "Menyalakan node" else "Mining"
             Live.history = emptyList()
             Live.shares = 0
             Live.startedAt = System.currentTimeMillis()
@@ -152,21 +157,21 @@ class MinerService : Service() {
             rpc = "http://127.0.0.1:$port"
             Live.rpc = rpc
             java.io.File(dir).walkTopDown().filter { it.name == "debug.log" }.forEach { it.delete() }
-            node = Bin.builder(
+            node = if (!useNode) null else Bin.builder(
                 this, "armcoind",
                 listOf(
                     "-network", "testnet", "-datadir", dir, "-loglevel", "warn",
                     "-rpcbind", "127.0.0.1", "-rpcport", port, "-p2pbind", "127.0.0.1",
                 ),
             ).start()
-            pipe(node, false)
+            node?.let { pipe(it, false) }
             while (wanted) {
-                if (!node.isAlive) {
+                if (node != null && !node.isAlive) {
                     Live.addLog("[app] node berhenti dengan kode ${node.exitValue()}")
                     Live.status = "Node berhenti, lihat log"
                     break
                 }
-                val stats = get("/stats")
+                val stats = if (useNode) get("/stats") else null
                 if (stats != null) {
                     Live.stats = stats
                     Live.height = stats.optLong("height")
@@ -189,9 +194,9 @@ class MinerService : Service() {
                 val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) ?: 100
                 val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
                 Live.temp = t
-                val noHeatLimit = prefs(this).getBoolean("noHeatLimit", false)
-                val noBatteryLimit = prefs(this).getBoolean("noBatteryLimit", false)
-                val noDelay = prefs(this).getBoolean("noDelay", false)
+                val noHeatLimit = unsafe("noHeatLimit")
+                val noBatteryLimit = unsafe("noBatteryLimit")
+                val noDelay = unsafe("noDelay")
                 if (t != null) {
                     if (t >= PAUSE_AT) cooling = true else if (t <= RESUME_AT) cooling = false
                     if (t >= ONE_THREAD_AT) warm = true else if (t <= FULL_AT) warm = false
@@ -233,8 +238,9 @@ class MinerService : Service() {
                                 "-threads", target.toString(), "-statsinterval", "5",
                                 
                             ) + if (prefs(this).getBoolean("pool", true)) listOf(
-                                "-pool", (prefs(this).getString("poolUrl", null) ?: "stratum+tcp://pool.armax-coin.cloud:3333").replace("stratum+", ""),
-                                "-worker", prefs(this).getString("worker", "phone")!!, "-pass", prefs(this).getString("poolPass", "x")!!,
+                                "-pool", (prefs(this).getString("poolUrl", null)?.takeUnless { lite } ?: "stratum+tcp://pool.armax-coin.cloud:3333").replace("stratum+", ""),
+                                "-worker", if (lite) "lite" else prefs(this).getString("worker", "phone")!!,
+                                "-pass", if (lite) "x" else prefs(this).getString("poolPass", "x")!!,
                             ) else listOf("-daemon", rpc, "-delay", if (noDelay) "100" else "2000"),
                         ).start()
                         pipe(miner, true)
@@ -244,7 +250,7 @@ class MinerService : Service() {
                 }
                 Live.threads = minerThreads
                 if (minerThreads == 0) Live.hashrate = "-"
-                if (!prefs(this).getBoolean("rootBoost", false)) {
+                if (!unsafe("rootBoost")) {
                     RootBoost.stop(this)
                 } else if (!RootBoost.start(this)) {
                     Live.addLog("[app] root access refused, background boost turned off")

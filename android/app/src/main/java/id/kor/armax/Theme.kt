@@ -44,6 +44,13 @@ object Look {
         private set
     var dynamic by mutableStateOf(false)
         private set
+    var lite by mutableStateOf(false)
+        private set
+
+    fun setLite(c: Context, v: Boolean) {
+        lite = v
+        prefs(c).edit().putBoolean("lite", v).apply()
+    }
 
     fun setLang(c: Context, v: Int) {
         lang = v
@@ -58,6 +65,7 @@ object Look {
     fun load(c: Context) {
         lang = prefs(c).getInt("language", 0).coerceIn(Languages.indices)
         dynamic = prefs(c).getBoolean("dynamic", false)
+        lite = prefs(c).getBoolean("lite", false)
         theme = prefs(c).getInt("theme", 1)
         accent = prefs(c).getInt("accent", 2).coerceIn(Accents.indices)
     }
@@ -79,12 +87,12 @@ val MidNumberStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = F
 
 @Composable
 fun ArmaxTheme(content: @Composable () -> Unit) {
-    val dark = when (Look.theme) {
+    val dark = when (if (Look.lite) 1 else Look.theme) {
         1, 3 -> true
         2 -> false
         else -> isSystemInDarkTheme()
     }
-    val pair = Accents[Look.accent]
+    val pair = Accents[if (Look.lite) 2 else Look.accent]
     val base = if (dark) {
         darkColorScheme(
             primary = pair.first,
@@ -127,7 +135,7 @@ fun ArmaxTheme(content: @Composable () -> Unit) {
         )
     }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val you = if (Look.dynamic && android.os.Build.VERSION.SDK_INT >= 31) {
+    val you = if (Look.dynamic && !Look.lite && android.os.Build.VERSION.SDK_INT >= 31) {
         if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx) else androidx.compose.material3.dynamicLightColorScheme(ctx)
     } else base
     val colors = if (Look.theme == 3) you.copy(background = Color.Black, surface = Color(0xFF0D0D0F)) else you
