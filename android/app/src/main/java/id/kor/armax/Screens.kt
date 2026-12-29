@@ -141,7 +141,7 @@ fun KV(k: String, v: String) = Row(Modifier.fillMaxWidth(), horizontalArrangemen
 private fun RollingKV(k: String, v: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(k, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-        Rolling(v, LocalTextStyle.current, LocalContentColor.current)
+        Rolling("kv_$k", v, LocalTextStyle.current, LocalContentColor.current)
     }
 }
 
@@ -202,7 +202,7 @@ private fun HomePage(me: String, go: (String) -> Unit) {
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             if (isPool) {
                 Text(t("Saldo pool (belum dibayar)", "Pool balance (unpaid)"), fontSize = 12.sp, color = c.onPrimaryContainer)
-                Rolling(if (hide) "••••" else pool?.let { coins(it.optLong("pending_balance")) } ?: "—", MidNumberStyle.copy(fontSize = 22.sp), c.onPrimaryContainer)
+                Rolling("unpaid", if (hide) "••••" else pool?.let { coins(it.optLong("pending_balance")) } ?: "—", MidNumberStyle.copy(fontSize = 22.sp), c.onPrimaryContainer)
             }
             Text("${t("Belum matang", "Immature")}: ${if (hide) "••••" else if (isPool) pool?.let { coins(it.optLong("immature_balance")) } ?: "—" else Live.immature ?: "—"}", fontSize = 12.sp, color = c.onPrimaryContainer)
             if (isPool) {
@@ -444,6 +444,7 @@ private fun BigBalance(v: String, color: Color) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val size = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth / (v.length * 0.62f)).toSp() }
         Rolling(
+            "spendable",
             v,
             androidx.compose.ui.text.TextStyle(
                 fontSize = if (size.value > 48f) 48.sp else size,

@@ -2,6 +2,8 @@
 
 package id.kor.armax
 
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -81,11 +83,25 @@ fun Stagger(id: String, index: Int, content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Angka bergulir per digit; mulai dari nol saat pertama tampil. Selain digit digambar biasa. */
+/**
+ * Angka bergulir hanya kalau berbeda dari yang terakhir dilihat. Nilai terakhir disimpan per id,
+ * jadi membuka halaman lagi tidak memutar ulang animasinya.
+ */
 @Composable
-fun Rolling(text: String, style: TextStyle, color: Color) {
-    var shown by remember { mutableStateOf(text.map { if (it.isDigit()) '0' else it }.joinToString("")) }
-    LaunchedEffect(text) { shown = text }
+fun Rolling(id: String, text: String, style: TextStyle, color: Color) {
+    val store = LocalContext.current.getSharedPreferences("roll", Context.MODE_PRIVATE)
+    val saved = remember(id) { store.getString(id, null) }
+    // "—" berarti data belum datang: tampilkan dulu yang tersimpan
+    val target = if (text == "—") saved ?: text else text
+    // teks tanpa angka (saldo disembunyikan) tidak boleh didahului nilai lama
+    var shown by remember { mutableStateOf(if (saved != null && target.any { it.isDigit() }) saved else target) }
+    LaunchedEffect(target) {
+        if (shown != target) {
+            delay(250) // tunggu halaman selesai muncul supaya gulirannya terlihat
+            shown = target
+        }
+        if (target.any { it.isDigit() }) store.edit().putString(id, target).apply()
+    }
     Row {
         shown.forEachIndexed { i, c ->
             // key dari kanan supaya digit tetap di tempatnya saat angka bertambah panjang

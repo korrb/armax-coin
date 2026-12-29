@@ -158,6 +158,7 @@ object Wallet {
 
     fun remove(c: Context) {
         Bin.walletFile(c).delete()
+        c.getSharedPreferences("roll", Context.MODE_PRIVATE).edit().clear().apply()
         prefs(c).edit().remove("address").remove("phrase").remove("blocks").remove("lastBalance").apply()
         Vault.destroy()
         Live.balance = null

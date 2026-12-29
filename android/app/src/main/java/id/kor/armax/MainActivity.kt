@@ -295,7 +295,7 @@ fun Panel(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
 fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Rolling(value, MidNumberStyle, MaterialTheme.colorScheme.onSurface)
+        Rolling("stat_$label", value, MidNumberStyle, MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -379,7 +379,7 @@ private fun Orb() {
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val parts = Live.hashrate.split(" ")
-                if (running) Rolling(parts[0], BigNumberStyle.copy(fontSize = 44.sp), accent)
+                if (running) Rolling("orb", parts[0], BigNumberStyle.copy(fontSize = 44.sp), accent)
                 else Text("▶", style = BigNumberStyle.copy(fontSize = 44.sp), color = accent)
                 if (running && parts.size > 1) Text(parts[1], color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
