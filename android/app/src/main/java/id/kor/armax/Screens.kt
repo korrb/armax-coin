@@ -80,7 +80,7 @@ fun Root() {
                 label = "page",
             ) { p ->
                 CompositionLocalProvider(LocalShared provides (transition to this@AnimatedContent)) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.fillMaxSize().elastic().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         @Composable
                         fun Morph(content: @Composable ColumnScope.() -> Unit) =
                             Column(if (morph) Modifier.fillMaxWidth().shared("act-$p") else Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)

@@ -1,8 +1,5 @@
 package id.kor.armax
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.material3.ColorScheme
 import android.app.Activity
 import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -152,20 +149,5 @@ fun ArmaxTheme(content: @Composable () -> Unit) {
         bars.isAppearanceLightNavigationBars = !dark
     }
     val r = { n: Int -> androidx.compose.foundation.shape.RoundedCornerShape(n.dp) }
-    MaterialTheme(colorScheme = fade(colors), shapes = androidx.compose.material3.Shapes(r(8), r(12), r(20), r(28), r(36)), content = content)
-}
-
-/** Pergantian tema/warna memudar, tidak meloncat. */
-@Composable
-private fun fade(s: ColorScheme): ColorScheme {
-    @Composable
-    fun a(c: Color) = animateColorAsState(c, tween(450), label = "theme").value
-    return s.copy(
-        primary = a(s.primary), onPrimary = a(s.onPrimary),
-        primaryContainer = a(s.primaryContainer), onPrimaryContainer = a(s.onPrimaryContainer),
-        tertiaryContainer = a(s.tertiaryContainer), onTertiaryContainer = a(s.onTertiaryContainer),
-        background = a(s.background), onBackground = a(s.onBackground),
-        surface = a(s.surface), onSurface = a(s.onSurface),
-        surfaceVariant = a(s.surfaceVariant), onSurfaceVariant = a(s.onSurfaceVariant),
-    )
+    MaterialTheme(colorScheme = colors, shapes = androidx.compose.material3.Shapes(r(8), r(12), r(20), r(28), r(36)), content = content)
 }

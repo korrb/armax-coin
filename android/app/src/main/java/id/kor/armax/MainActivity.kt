@@ -118,11 +118,11 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         locked = prefs(this).getBoolean("lock", true) && isSecure(this) && Wallet.address(this) != null
         setContent {
-            ArmaxTheme {
+            ArmaxTheme { ThemeReveal {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     if (locked) LockScreen { locked = false } else Root()
                 }
-            }
+            } }
         }
     }
 
@@ -229,7 +229,7 @@ fun Onboarding(done: () -> Unit) {
         }
     }
     Column(
-        Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(28.dp),
+        Modifier.fillMaxSize().systemBarsPadding().elastic().verticalScroll(rememberScrollState()).padding(28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -559,15 +559,17 @@ fun WalletTab(address: String, removed: () -> Unit) {
             title = { Text(t("Hapus dompet dari HP?", "Delete wallet from phone?")) },
             text = { Text(t("Tanpa catatan seed phrase, dompet ini tidak bisa dipulihkan.", "Without the seed phrase this wallet cannot be recovered.")) },
             confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    auth {
-                        Wallet.remove(ctx)
-                        removed()
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HoldToConfirm(t("Tahan untuk hapus", "Hold to delete")) {
+                        confirm = false
+                        auth {
+                            Wallet.remove(ctx)
+                            removed()
+                        }
                     }
-                }) { Text(t("Hapus", "Delete")) }
+                    TextButton(onClick = { confirm = false }, modifier = Modifier.fillMaxWidth()) { Text(t("Batal", "Cancel")) }
+                }
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(t("Batal", "Cancel")) } },
         )
     }
 }
@@ -645,22 +647,23 @@ fun Settings() {
     val auth = rememberAuth()
     var lock by remember { mutableStateOf(prefs(ctx).getBoolean("lock", true)) }
     var noShot by remember { mutableStateOf(prefs(ctx).getBoolean("noShot", true)) }
+    val reveal = LocalReveal.current
     Panel(t("Tema", "Theme")) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(t("Sistem", "System"), t("Gelap", "Dark"), t("Terang", "Light"), "AMOLED").forEachIndexed { i, name ->
-                Tile(name, Look.theme == i, Modifier.weight(1f)) { Look.setTheme(ctx, i) }
+                Tile(name, Look.theme == i, Modifier.weight(1f)) { reveal { Look.setTheme(ctx, i) } }
             }
         }
         Text(t("Warna aplikasi", "App color"), style = MaterialTheme.typography.bodySmall)
         if (Build.VERSION.SDK_INT >= 31) {
-            androidx.compose.material3.FilterChip(Look.dynamic, { Look.setDynamic(ctx, true) }, { Text(t("Ikuti wallpaper", "Match wallpaper")) })
+            androidx.compose.material3.FilterChip(Look.dynamic, { reveal { Look.setDynamic(ctx, true) } }, { Text(t("Ikuti wallpaper", "Match wallpaper")) })
         }
         val wallpaper = Look.dynamic && Build.VERSION.SDK_INT >= 31
         Accents.indices.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 row.forEach { i ->
                     Box(
-                        Modifier.size(44.dp).bouncy(!wallpaper && Look.accent == i).clip(CircleShape).background(Accents[i].first).clickable { Look.setAccent(ctx, i) },
+                        Modifier.size(44.dp).bouncy(!wallpaper && Look.accent == i).clip(CircleShape).background(Accents[i].first).clickable { reveal { Look.setAccent(ctx, i) } },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (!wallpaper && Look.accent == i) Text("✓", color = Color.Black, fontWeight = FontWeight.Black)
