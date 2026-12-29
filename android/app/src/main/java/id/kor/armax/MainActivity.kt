@@ -300,8 +300,8 @@ fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun MiningCore() {
-    Orb()
+fun MiningCore(orb: Modifier = Modifier) {
+    Orb(orb)
     Panel("Mining") {
         AnimatedContent(
             targetState = status(Live.status),
@@ -321,7 +321,7 @@ fun MiningCore() {
 }
 
 @Composable
-private fun Orb() {
+private fun Orb(modifier: Modifier) {
     val ctx = LocalContext.current
     val spin = rememberInfiniteTransition(label = "orb")
     // makin tinggi hashrate, makin cepat; bertingkat supaya animasi tidak terus diulang
@@ -356,7 +356,7 @@ private fun Orb() {
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(230.dp).clip(CircleShape).clickable {
+            modifier.size(230.dp).clip(CircleShape).clickable {
                 if (running) MinerService.stop(ctx) else MinerService.start(ctx)
             },
             contentAlignment = Alignment.Center,

@@ -86,7 +86,10 @@ fun Root() {
                             Column(if (morph) Modifier.fillMaxWidth().shared("act-$p") else Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
                         when (p) {
                             "history" -> History(me, 50)
-                            "mine" -> Morph { MiningCore(); PoolSettings() }
+                            "mine" -> {
+                                MiningCore(if (morph) Modifier.shared("act-mine") else Modifier)
+                                PoolSettings()
+                            }
                             "net" -> NetworkPage()
                             "logs" -> Logs()
                             "send" -> Morph { Send() }
