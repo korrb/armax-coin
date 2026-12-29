@@ -144,7 +144,7 @@ func (a *App) removeWallet(password string) error {
 			return err
 		}
 	}
-	a.update(func(s *Settings) { s.Address = ""; s.Blocks = 0 })
+	a.update(func(s *Settings) { s.Address = ""; s.Blocks = 0; s.LastBalance = "" })
 	a.clearWalletData()
 	return nil
 }

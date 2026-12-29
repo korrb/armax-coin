@@ -39,6 +39,8 @@ type Settings struct {
 	Boost   bool   `json:"boost"`
 	Hide    bool   `json:"hide"`
 	Blocks  int    `json:"blocks"`
+	// last spendable balance seen while synced, shown when the node is off
+	LastBalance string `json:"lastBalance,omitempty"`
 }
 
 type Live struct {
@@ -414,7 +416,14 @@ func (a *App) mine(ctx context.Context, done chan struct{}, address string) {
 			if txs != nil {
 				a.live.Txs = txs
 			}
+			synced := a.live.Synced
 			a.mu.Unlock()
+			var bal struct {
+				Spendable json.Number `json:"spendable_balance"`
+			}
+			if synced && json.Unmarshal(acct, &bal) == nil && bal.Spendable != "" && bal.Spendable.String() != s.LastBalance {
+				a.update(func(s *Settings) { s.LastBalance = bal.Spendable.String() })
+			}
 		}
 
 		target, status := s.Threads, "mining"
