@@ -1,5 +1,15 @@
 package id.kor.armax
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
@@ -15,7 +25,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -179,8 +193,13 @@ private fun LockScreen(unlock: () -> Unit) {
 @Composable
 private fun Mark(sizeDp: Int) {
     val a = Accents[Look.accent]
+    val pop = remember { Animatable(0.3f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessLow)) }
     Box(
-        Modifier.size(sizeDp.dp).background(Brush.linearGradient(listOf(a.first, a.second)), RoundedCornerShape((sizeDp / 3).dp)),
+        Modifier.size(sizeDp.dp).graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+        }.background(Brush.linearGradient(listOf(a.first, a.second)), RoundedCornerShape((sizeDp / 3).dp)),
         contentAlignment = Alignment.Center,
     ) {
         Text("A", color = Color.White, fontSize = (sizeDp / 2).sp, fontWeight = FontWeight.Black)
@@ -260,7 +279,7 @@ fun Onboarding(done: () -> Unit) {
 @Composable
 fun Panel(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Card(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
@@ -277,7 +296,7 @@ fun Panel(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
 fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MidNumberStyle)
+        Rolling(value, MidNumberStyle, MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -285,7 +304,11 @@ fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
 fun MiningCore() {
     Orb()
     Panel("Mining") {
-        Text(status(Live.status), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        AnimatedContent(
+            targetState = status(Live.status),
+            transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+            label = "status",
+        ) { Text(it, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) }
         Sparkline(Live.history, MaterialTheme.colorScheme.primary, Modifier.fillMaxWidth().height(56.dp))
         TempBar(Live.temp)
         Row(Modifier.fillMaxWidth()) {
@@ -302,10 +325,24 @@ fun MiningCore() {
 private fun Orb() {
     val ctx = LocalContext.current
     val spin = rememberInfiniteTransition(label = "orb")
+    // makin tinggi hashrate, makin cepat; bertingkat supaya animasi tidak terus diulang
+    val rate = Live.history.lastOrNull() ?: 0f
+    val period = if (rate >= 1_000_000f) 1200 else if (rate >= 300_000f) 1800 else 2600
+    val ripple = remember { Animatable(1f) }
+    val found = Live.shares + Live.blocks
+    var seen by remember { mutableIntStateOf(found) }
+    LaunchedEffect(found) {
+        if (found > seen) {
+            ripple.snapTo(0f)
+            seen = found
+            ripple.animateTo(1f, tween(700))
+        }
+        seen = found
+    }
     val angle by spin.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(period, easing = LinearEasing), RepeatMode.Restart),
         label = "angle",
     )
     val running = Live.running
@@ -325,14 +362,26 @@ private fun Orb() {
             },
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.fillMaxSize().padding(10.dp)) {
+            Canvas(
+                Modifier.fillMaxSize().padding(10.dp).graphicsLayer {
+                    val beat = if (running) 1f + 0.025f * kotlin.math.sin(Math.toRadians(angle.toDouble())).toFloat() else 1f
+                    scaleX = beat
+                    scaleY = beat
+                },
+            ) {
+                if (ripple.value < 1f) drawCircle(
+                    accent.copy(alpha = 0.6f * (1f - ripple.value)),
+                    radius = size.minDimension / 2 * (0.55f + 0.45f * ripple.value),
+                    style = Stroke(width = 6.dp.toPx()),
+                )
                 drawCircle(accent.copy(alpha = if (running) 0.14f else 0.06f))
                 drawCircle(track, style = Stroke(width = 14.dp.toPx()))
                 if (running) drawArc(accent, angle, 100f, false, style = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val parts = Live.hashrate.split(" ")
-                Text(if (running) parts[0] else "▶", style = BigNumberStyle.copy(fontSize = 44.sp), color = accent)
+                if (running) Rolling(parts[0], BigNumberStyle.copy(fontSize = 44.sp), accent)
+                else Text("▶", style = BigNumberStyle.copy(fontSize = 44.sp), color = accent)
                 if (running && parts.size > 1) Text(parts[1], color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     if (running) t("Ketuk untuk berhenti", "Tap to stop") else t("Ketuk untuk mulai", "Tap to start"),
@@ -354,6 +403,8 @@ private fun Orb() {
 
 @Composable
 private fun Sparkline(values: List<Float>, color: Color, modifier: Modifier) {
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(values.size >= 2) { if (values.size >= 2) reveal.animateTo(1f, tween(1200)) }
     Canvas(modifier) {
         if (values.size < 2) return@Canvas
         val top = (values.maxOrNull() ?: 1f).coerceAtLeast(1f)
@@ -363,7 +414,9 @@ private fun Sparkline(values: List<Float>, color: Color, modifier: Modifier) {
             val y = size.height * 0.95f - (v / top) * size.height * 0.9f
             if (i == 0) path.moveTo(0f, y) else path.lineTo(i * step, y)
         }
-        drawPath(path, color, style = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        clipRect(right = size.width * reveal.value) {
+            drawPath(path, color, style = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
     }
 }
 
@@ -375,10 +428,12 @@ private fun TempBar(temp: Float?) {
         t < 43f -> Color(0xFFF59E0B)
         else -> MaterialTheme.colorScheme.error
     }
+    val level by animateFloatAsState(((t - 20f) / 30f).coerceIn(0f, 1f), spring(stiffness = Spring.StiffnessVeryLow), label = "temp")
+    val shade by animateColorAsState(color, tween(600), label = "heat")
     LinearProgressIndicator(
-        progress = { ((t - 20f) / 30f).coerceIn(0f, 1f) },
+        progress = { level },
         modifier = Modifier.fillMaxWidth(),
-        color = color,
+        color = shade,
         trackColor = MaterialTheme.colorScheme.surfaceVariant,
     )
 }
@@ -387,8 +442,9 @@ private fun TempBar(temp: Float?) {
 private fun Tile(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
+            .bouncy(selected)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+            .background(animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, label = "tile").value)
             .clickable(onClick = onClick)
             .padding(vertical = 14.dp),
         contentAlignment = Alignment.Center,
@@ -469,10 +525,10 @@ fun WalletTab(address: String, removed: () -> Unit) {
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().bouncy(),
         ) { Text(t("Lihat seed phrase", "Show seed phrase")) }
     }
-    TextButton(onClick = { confirm = true }, enabled = !Live.running, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = { confirm = true }, enabled = !Live.running, modifier = Modifier.fillMaxWidth().bouncy()) {
         Text(if (Live.running) t("Berhentikan mining untuk keluar", "Stop mining to remove") else t("Keluar dari dompet", "Remove wallet"))
     }
     phrase?.let { words ->
@@ -522,7 +578,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
-        Switch(checked, onChange)
+        Switch(checked, onChange, Modifier.bouncy())
     }
 }
 
@@ -605,7 +661,7 @@ fun Settings() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 row.forEach { i ->
                     Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(Accents[i].first).clickable { Look.setAccent(ctx, i) },
+                        Modifier.size(44.dp).bouncy(!wallpaper && Look.accent == i).clip(CircleShape).background(Accents[i].first).clickable { Look.setAccent(ctx, i) },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (!wallpaper && Look.accent == i) Text("✓", color = Color.Black, fontWeight = FontWeight.Black)

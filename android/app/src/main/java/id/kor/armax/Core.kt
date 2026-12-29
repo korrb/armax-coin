@@ -158,7 +158,7 @@ object Wallet {
 
     fun remove(c: Context) {
         Bin.walletFile(c).delete()
-        prefs(c).edit().remove("address").remove("phrase").remove("blocks").apply()
+        prefs(c).edit().remove("address").remove("phrase").remove("blocks").remove("lastBalance").apply()
         Vault.destroy()
         Live.balance = null
         Live.immature = null

@@ -1,5 +1,11 @@
 package id.kor.armax
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.material.icons.filled.CheckCircle
 import android.content.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
@@ -30,10 +36,12 @@ import kotlinx.coroutines.*
 fun Logs() {
     val ctx = LocalContext.current
     Panel("Logs") {
+        val (copied, markCopied) = rememberCopied()
         OutlinedButton(onClick = {
             ctx.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("log", Live.log.joinToString("\n")))
-        }) { Text(t("Salin log", "Copy logs")) }
+            markCopied()
+        }) { CopyIcon(copied, null); Text(" " + t("Salin log", "Copy logs")) }
         Text(
             Live.log.joinToString("\n").ifEmpty { t("Belum ada log", "No logs yet") },
             fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp,
@@ -61,6 +69,7 @@ fun Send() {
     var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf("") }
+    var sent by remember { mutableStateOf(false) }
     Panel(t("Kirim", "Send")) {
         KV(t("Saldo tersedia", "Spendable"), "${Live.balance ?: "—"} tARMX")
         OutlinedTextField(to, { to = it.trim() }, Modifier.fillMaxWidth(), label = { Text(t("Alamat tujuan", "Recipient")) },
@@ -82,6 +91,9 @@ fun Send() {
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (busy) t("Mengirim...", "Sending...") else t("Tinjau & tanda tangani", "Review & sign")) }
         if (!ready) Text(t("Nyalakan mining dan tunggu tersinkron.", "Start mining and wait for sync."))
+        AnimatedVisibility(sent, enter = scaleIn(spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessLow)) + fadeIn()) {
+            Icon(Icons.Default.CheckCircle, t("Terkirim", "Sent"), Modifier.fillMaxWidth().height(96.dp), tint = MaterialTheme.colorScheme.primary)
+        }
         if (result.isNotEmpty()) Text(result, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
     }
     if (confirm) AlertDialog(
@@ -95,8 +107,11 @@ fun Send() {
                     val words = Wallet.phrase(ctx)
                     if (words != null) {
                         busy = true
+                        sent = false
                         scope.launch {
-                            result = withContext(Dispatchers.IO) { send(ctx.applicationContext, words, to, amount, fee) }
+                            val (ok, message) = withContext(Dispatchers.IO) { send(ctx.applicationContext, words, to, amount, fee) }
+                            sent = ok
+                            result = message
                             busy = false
                         }
                     }
@@ -108,7 +123,7 @@ fun Send() {
 }
 
 /** Keystore sementara dari seed phrase, dihapus setelah transaksi. */
-private fun send(c: Context, words: String, to: String, amount: String, fee: String): String {
+private fun send(c: Context, words: String, to: String, amount: String, fee: String): Pair<Boolean, String> {
     val file = File(c.filesDir, "send.json")
     val pass = UUID.randomUUID().toString() + "-Aa1!"
     fun run(name: String, args: List<String>, input: String?): String {
@@ -123,10 +138,10 @@ private fun send(c: Context, words: String, to: String, amount: String, fee: Str
     return try {
         file.delete()
         run("armwallet", listOf("-network", "testnet", "-restore-interactive", "-file", file.absolutePath), words + "\n")
-        run("armsend", listOf("-network", "testnet", "-wallet", file.absolutePath, "-to", to, "-amount", amount,
+        true to run("armsend", listOf("-network", "testnet", "-wallet", file.absolutePath, "-to", to, "-amount", amount,
             "-daemon", Live.rpc, "-datadir", Bin.dataDir(c).absolutePath) + (if (fee.isEmpty()) emptyList() else listOf("-fee", fee)), null).takeLast(600)
     } catch (e: Exception) {
-        e.message ?: "Error"
+        false to (e.message ?: "Error")
     } finally {
         file.delete()
     }
@@ -145,7 +160,7 @@ fun Profile() {
     Panel(t("Bahasa", "Language")) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(t("Sistem", "System"), "English", "Español", "Русский", "Indonesia").forEachIndexed { i, n ->
-                FilterChip(Look.lang == i, { Look.setLang(ctx, i) }, { Text(n) })
+                FilterChip(Look.lang == i, { Look.setLang(ctx, i) }, { Text(n) }, Modifier.bouncy(Look.lang == i))
             }
         }
     }

@@ -183,6 +183,7 @@ class MinerService : Service() {
                         Live.acct = it
                         Live.balance = armx(it, "spendable_balance")
                         Live.immature = armx(it, "immature_balance")
+                        if (!lite && Live.synced) Live.balance?.let { b -> prefs(this).edit().putString("lastBalance", b).apply() }
                     }
                 } else {
                     Live.synced = false
