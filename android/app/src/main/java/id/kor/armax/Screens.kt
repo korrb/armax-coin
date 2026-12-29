@@ -43,6 +43,7 @@ fun Root() {
     var address by remember { mutableStateOf(Wallet.address(ctx)) }
     var page by remember { mutableStateOf("home") }
     var banner by remember { mutableStateOf(true) }
+    var morph by remember { mutableStateOf(false) }
     val me = address ?: return if (Look.lite) Lite() else Onboarding { address = Wallet.address(ctx) }
     BackHandler(page != "home") { page = "home" }
     val tabs = listOf(
@@ -68,14 +69,21 @@ fun Root() {
             val transition = this
             AnimatedContent(
                 targetState = page,
-                transitionSpec = { fadeIn(tween(260, delayMillis = 60)) togetherWith fadeOut(tween(120)) },
+                transitionSpec = {
+                    fun order(p: String) = tabs.indexOfFirst { it.first == p }
+                    val from = order(initialState)
+                    val to = order(targetState)
+                    // antar tab geser sedikit sesuai arah; halaman lain cukup memudar
+                    val dir = if (from < 0 || to < 0) 0 else if (to > from) 1 else -1
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { dir * it / 10 }) togetherWith fadeOut(tween(160))
+                },
                 label = "page",
             ) { p ->
                 CompositionLocalProvider(LocalShared provides (transition to this@AnimatedContent)) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         @Composable
                         fun Morph(content: @Composable ColumnScope.() -> Unit) =
-                            Column(Modifier.fillMaxWidth().shared("act-$p"), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+                            Column(if (morph) Modifier.fillMaxWidth().shared("act-$p") else Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
                         when (p) {
                             "history" -> History(me, 50)
                             "mine" -> Morph { MiningCore(); PoolSettings() }
@@ -85,13 +93,13 @@ fun Root() {
                             "receive" -> Morph { Panel(t("Terima", "Receive")) { Receive(me); Address(me) } }
                             "convert" -> Morph { Convert() }
                             "settings" -> { Profile(); Settings(); WalletTab(me) { address = null; page = "home" }; Credits() }
-                            else -> HomePage(me) { page = it }
+                            else -> HomePage(me) { morph = it != "history"; page = it }
                         }
                     }
                 }
             }
         }
-        PillBar(tabs, page) { page = it }
+        PillBar(tabs, page) { morph = false; page = it }
     }
 }
 
@@ -130,6 +138,14 @@ fun KV(k: String, v: String) = Row(Modifier.fillMaxWidth(), horizontalArrangemen
 }
 
 @Composable
+private fun RollingKV(k: String, v: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Text(k, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+        Rolling(v, LocalTextStyle.current, LocalContentColor.current)
+    }
+}
+
+@Composable
 private fun Address(a: String) {
     val ctx = LocalContext.current
     val (copied, markCopied) = rememberCopied()
@@ -155,7 +171,7 @@ private fun HomePage(me: String, go: (String) -> Unit) {
     // node mati atau belum sinkron: pakai saldo terakhir yang sudah sinkron
     val cached = prefs(ctx).getString("lastBalance", null)
     val spendable = if (Live.synced) Live.balance ?: cached else cached
-    Stagger(0) {
+    Stagger("home", 0) {
         Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(c.primaryContainer, c.tertiaryContainer)), RoundedCornerShape(32.dp)).padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Saldo tersedia", "Spendable balance"), Modifier.weight(1f), color = c.onPrimaryContainer)
@@ -250,16 +266,16 @@ private fun History(me: String, max: Int) {
 
     if (full && pool != null) {
         Panel(t("Ringkasan pool", "Pool summary")) {
-            KV(t("Belum dibayar", "Unpaid"), coins(pool.optLong("pending_balance")) + " tARMX")
-            KV(t("Sudah dibayar", "Paid out"), coins(pool.optLong("total_paid")) + " tARMX")
-            KV(t("Perkiraan blok berikutnya", "Estimated next block"), coins(pool.optLong("estimated_reward")) + " tARMX")
-            KV(t("Porsi ronde ini", "Round share"), "%.2f%%".format(pool.optDouble("round_share_pct", 0.0)))
+            RollingKV(t("Belum dibayar", "Unpaid"), coins(pool.optLong("pending_balance")) + " tARMX")
+            RollingKV(t("Sudah dibayar", "Paid out"), coins(pool.optLong("total_paid")) + " tARMX")
+            RollingKV(t("Perkiraan blok berikutnya", "Estimated next block"), coins(pool.optLong("estimated_reward")) + " tARMX")
+            RollingKV(t("Porsi ronde ini", "Round share"), "%.2f%%".format(pool.optDouble("round_share_pct", 0.0)))
             HorizontalDivider()
-            KV("Hashrate 10m", hs(pool.optDouble("hashrate_10m", 0.0)))
-            KV("Hashrate 1h", hs(pool.optDouble("hashrate_1h", 0.0)))
-            KV("Hashrate 24h", hs(pool.optDouble("hashrate_24h", 0.0)))
-            KV(t("Share diterima / ditolak", "Shares accepted / rejected"), "${pool.optLong("valid_shares")} / ${pool.optLong("invalid_shares")}")
-            KV(t("Worker aktif", "Active workers"), "${pool.optInt("active_workers")}")
+            RollingKV("Hashrate 10m", hs(pool.optDouble("hashrate_10m", 0.0)))
+            RollingKV("Hashrate 1h", hs(pool.optDouble("hashrate_1h", 0.0)))
+            RollingKV("Hashrate 24h", hs(pool.optDouble("hashrate_24h", 0.0)))
+            RollingKV(t("Share diterima / ditolak", "Shares accepted / rejected"), "${pool.optLong("valid_shares")} / ${pool.optLong("invalid_shares")}")
+            RollingKV(t("Worker aktif", "Active workers"), "${pool.optInt("active_workers")}")
             Text(t("Diperbarui", "Updated") + " " + SimpleDateFormat("HH:mm:ss").format(Date(Live.poolAt)), fontSize = 11.sp)
         }
     }
@@ -291,7 +307,7 @@ private fun History(me: String, max: Int) {
                             r.optBoolean("mature") -> t("Matang", "Mature")
                             else -> t("Menunggu", "Maturing") + " ${r.optLong("confirmations")}/$need"
                         }
-                        Stagger(i) {
+                        Stagger("reward${r.optLong("height")}", i) {
                             KV("⛏ #${r.optLong("height")}", (if (orphan) "" else "+") + coins(r.optLong("reward")) + " tARMX")
                             Text(state, fontSize = 11.sp, color = if (orphan) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                         }
@@ -312,7 +328,7 @@ private fun History(me: String, max: Int) {
                         else t("Belum ada transaksi. Aktivitas muncul setelah kamu kirim atau terima tARMX.", "No transactions yet. Activity appears once you send or receive tARMX.")
                     )
                     rows.forEachIndexed { i, (kind, tx, r) ->
-                        Stagger(i) {
+                        Stagger("tx${r.optLong("timestamp")}-$i", i) {
                             KV(listOf("", "↓ " + t("Diterima", "Received"), "↑ " + t("Terkirim", "Sent"), "⚡ Mined")[kind],
                                 coins(tx.optLong("amount")) + " tARMX")
                             Text(SimpleDateFormat("dd MMM HH:mm").format(Date(r.optLong("timestamp") * 1000)) + " • " + r.optString("status"), fontSize = 11.sp)
@@ -329,7 +345,7 @@ private fun NetworkPage() {
     val ctx = LocalContext.current
     val s = Live.stats
     fun v(k: String) = s?.optString(k)?.ifEmpty { null } ?: "—"
-    Stagger(0) {
+    Stagger("net0", 0) {
         Panel {
             val syncing = Live.running && !Live.synced
             val blink = if (syncing) rememberInfiniteTransition(label = "sync").animateFloat(
@@ -342,7 +358,7 @@ private fun NetworkPage() {
             KV("Network", "ARMX-TESTNET-1")
         }
     }
-    Stagger(1) {
+    Stagger("net1", 1) {
         Panel("Chain & Consensus") {
             KV("Block height", "#${Live.height}")
             KV("Difficulty", v("difficulty_formatted"))
@@ -352,7 +368,7 @@ private fun NetworkPage() {
             KV("Target", "120 s / block")
         }
     }
-    Stagger(2) {
+    Stagger("net2", 2) {
         Panel("Tokenomics & Supply") {
             val now = s?.optDouble("circulating_supply", 0.0) ?: 0.0
             KV(t("Beredar", "Circulating"), "${v("circulating_supply")} tARMX")
@@ -360,7 +376,7 @@ private fun NetworkPage() {
             KV("Max cap", "126,000,000")
         }
     }
-    Stagger(3) {
+    Stagger("net3", 3) {
         Panel("Block Reward & Halving") {
             val left = 1_050_000 - Live.height % 1_050_000
             KV(t("Hadiah blok", "Block reward"), v("block_reward") + " tARMX")
@@ -369,13 +385,13 @@ private fun NetworkPage() {
             KV(t("Irama harian", "Daily cadence"), "720 blocks")
         }
     }
-    Stagger(4) {
+    Stagger("net4", 4) {
         Panel("P2P Mesh Network") {
             KV(t("Peer aktif", "Active peers"), "${Live.peers}")
             KV(t("Peer dikenal", "Known peers"), v("peers_known"))
         }
     }
-    Stagger(5) {
+    Stagger("net5", 5) {
         Panel("App & Engine") {
             KV(t("Versi app", "App version"), ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "—")
             KV("Crypto", "Native CGO (ARM64)")

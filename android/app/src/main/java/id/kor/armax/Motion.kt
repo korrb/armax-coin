@@ -61,23 +61,27 @@ fun Modifier.bouncy(selected: Boolean = true): Modifier = composed {
     }
 }
 
-/** Muncul bergantian dari bawah sesuai urutan. */
+private val staggered = HashSet<String>()
+
+/** Muncul bergantian, sekali saja per item selama app hidup supaya pindah halaman tidak berkedip. */
 @Composable
-fun Stagger(index: Int, content: @Composable () -> Unit) {
-    val a = remember { Animatable(0f) }
+fun Stagger(id: String, index: Int, content: @Composable () -> Unit) {
+    val a = remember { Animatable(if (index < 8 && staggered.add(id)) 0f else 1f) }
     LaunchedEffect(Unit) {
-        delay(index.coerceAtMost(8) * 60L)
-        a.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow))
+        if (a.value < 1f) {
+            delay(index * 50L)
+            a.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
+        }
     }
     Column(
         Modifier.graphicsLayer {
             alpha = a.value.coerceIn(0f, 1f)
-            translationY = (1f - a.value) * 48.dp.toPx()
+            translationY = (1f - a.value) * 32.dp.toPx()
         },
     ) { content() }
 }
 
-/** Angka bergulir per digit; mulai dari nol saat pertama tampil. */
+/** Angka bergulir per digit; mulai dari nol saat pertama tampil. Selain digit digambar biasa. */
 @Composable
 fun Rolling(text: String, style: TextStyle, color: Color) {
     var shown by remember { mutableStateOf(text.map { if (it.isDigit()) '0' else it }.joinToString("")) }
@@ -86,14 +90,18 @@ fun Rolling(text: String, style: TextStyle, color: Color) {
         shown.forEachIndexed { i, c ->
             // key dari kanan supaya digit tetap di tempatnya saat angka bertambah panjang
             key(shown.length - i) {
-                AnimatedContent(
-                    targetState = c,
-                    transitionSpec = {
-                        (slideInVertically(spring(stiffness = Spring.StiffnessLow)) { it } + fadeIn()) togetherWith
-                            (slideOutVertically { -it } + fadeOut()) using SizeTransform(clip = true)
-                    },
-                    label = "digit",
-                ) { Text(it.toString(), style = style, color = color, maxLines = 1, softWrap = false) }
+                if (!c.isDigit()) {
+                    Text(c.toString(), style = style, color = color, maxLines = 1, softWrap = false)
+                } else {
+                    AnimatedContent(
+                        targetState = c,
+                        transitionSpec = {
+                            slideInVertically(spring(dampingRatio = 0.85f, stiffness = 180f)) { it } togetherWith
+                                slideOutVertically(spring(stiffness = 180f)) { -it } using SizeTransform(clip = true)
+                        },
+                        label = "digit",
+                    ) { Text(it.toString(), style = style, color = color, maxLines = 1, softWrap = false) }
+                }
             }
         }
     }
