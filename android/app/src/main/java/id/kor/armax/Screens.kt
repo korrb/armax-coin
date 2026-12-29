@@ -265,73 +265,79 @@ private fun History(me: String, max: Int) {
     val rewards = pool?.optJSONArray("block_rewards").objects().sortedByDescending { it.optLong("height") }
 
     if (full && pool != null) {
-        Panel(t("Ringkasan pool", "Pool summary")) {
-            RollingKV(t("Belum dibayar", "Unpaid"), coins(pool.optLong("pending_balance")) + " tARMX")
-            RollingKV(t("Sudah dibayar", "Paid out"), coins(pool.optLong("total_paid")) + " tARMX")
-            RollingKV(t("Perkiraan blok berikutnya", "Estimated next block"), coins(pool.optLong("estimated_reward")) + " tARMX")
-            RollingKV(t("Porsi ronde ini", "Round share"), "%.2f%%".format(pool.optDouble("round_share_pct", 0.0)))
-            HorizontalDivider()
-            RollingKV("Hashrate 10m", hs(pool.optDouble("hashrate_10m", 0.0)))
-            RollingKV("Hashrate 1h", hs(pool.optDouble("hashrate_1h", 0.0)))
-            RollingKV("Hashrate 24h", hs(pool.optDouble("hashrate_24h", 0.0)))
-            RollingKV(t("Share diterima / ditolak", "Shares accepted / rejected"), "${pool.optLong("valid_shares")} / ${pool.optLong("invalid_shares")}")
-            RollingKV(t("Worker aktif", "Active workers"), "${pool.optInt("active_workers")}")
-            Text(t("Diperbarui", "Updated") + " " + SimpleDateFormat("HH:mm:ss").format(Date(Live.poolAt)), fontSize = 11.sp)
+        Stagger("hist0", 0) {
+            Panel(t("Ringkasan pool", "Pool summary")) {
+                RollingKV(t("Belum dibayar", "Unpaid"), coins(pool.optLong("pending_balance")) + " tARMX")
+                RollingKV(t("Sudah dibayar", "Paid out"), coins(pool.optLong("total_paid")) + " tARMX")
+                RollingKV(t("Perkiraan blok berikutnya", "Estimated next block"), coins(pool.optLong("estimated_reward")) + " tARMX")
+                RollingKV(t("Porsi ronde ini", "Round share"), "%.2f%%".format(pool.optDouble("round_share_pct", 0.0)))
+                HorizontalDivider()
+                RollingKV("Hashrate 10m", hs(pool.optDouble("hashrate_10m", 0.0)))
+                RollingKV("Hashrate 1h", hs(pool.optDouble("hashrate_1h", 0.0)))
+                RollingKV("Hashrate 24h", hs(pool.optDouble("hashrate_24h", 0.0)))
+                RollingKV(t("Share diterima / ditolak", "Shares accepted / rejected"), "${pool.optLong("valid_shares")} / ${pool.optLong("invalid_shares")}")
+                RollingKV(t("Worker aktif", "Active workers"), "${pool.optInt("active_workers")}")
+                Text(t("Diperbarui", "Updated") + " " + SimpleDateFormat("HH:mm:ss").format(Date(Live.poolAt)), fontSize = 11.sp)
+            }
         }
     }
     if (full) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(t("Semua", "All"), t("Diterima", "Received"), t("Terkirim", "Sent"), "Mined", "Pool").forEachIndexed { i, n ->
-                FilterChip(filter == i, { filter = i }, { Text(n) }, Modifier.bouncy(filter == i))
+        Stagger("hist1", 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(t("Semua", "All"), t("Diterima", "Received"), t("Terkirim", "Sent"), "Mined", "Pool").forEachIndexed { i, n ->
+                    FilterChip(filter == i, { filter = i }, { Text(n) }, Modifier.bouncy(filter == i))
+                }
             }
         }
     }
 
-    AnimatedContent(
-        targetState = filter,
-        transitionSpec = {
-            val dir = if (targetState > initialState) 1 else -1
-            (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { dir * it / 3 } + fadeIn()) togetherWith
-                (slideOutHorizontally { -dir * it / 3 } + fadeOut(tween(90))) using SizeTransform(clip = false)
-        },
-        label = "filter",
-    ) { f ->
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (rewards.isNotEmpty() && (f == 0 || f == 4)) {
-                val need = pool?.optInt("coinbase_maturity", 10) ?: 10
-                Panel(t("Reward pool", "Pool rewards")) {
-                    rewards.take(if (full) 50 else 3).forEachIndexed { i, r ->
-                        val orphan = r.optBoolean("orphaned")
-                        val state = when {
-                            orphan -> t("Yatim, tidak dibayar", "Orphaned, not paid")
-                            r.optBoolean("mature") -> t("Matang", "Mature")
-                            else -> t("Menunggu", "Maturing") + " ${r.optLong("confirmations")}/$need"
-                        }
-                        Stagger("reward${r.optLong("height")}", i) {
-                            KV("⛏ #${r.optLong("height")}", (if (orphan) "" else "+") + coins(r.optLong("reward")) + " tARMX")
-                            Text(state, fontSize = 11.sp, color = if (orphan) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+    Stagger(if (full) "hist2" else "homeHistory", 2) {
+        AnimatedContent(
+            targetState = filter,
+            transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { dir * it / 3 } + fadeIn()) togetherWith
+                    (slideOutHorizontally { -dir * it / 3 } + fadeOut(tween(90))) using SizeTransform(clip = false)
+            },
+            label = "filter",
+        ) { f ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (rewards.isNotEmpty() && (f == 0 || f == 4)) {
+                    val need = pool?.optInt("coinbase_maturity", 10) ?: 10
+                    Panel(t("Reward pool", "Pool rewards")) {
+                        rewards.take(if (full) 50 else 3).forEachIndexed { i, r ->
+                            val orphan = r.optBoolean("orphaned")
+                            val state = when {
+                                orphan -> t("Yatim, tidak dibayar", "Orphaned, not paid")
+                                r.optBoolean("mature") -> t("Matang", "Mature")
+                                else -> t("Menunggu", "Maturing") + " ${r.optLong("confirmations")}/$need"
+                            }
+                            Stagger("reward${r.optLong("height")}", i) {
+                                KV("⛏ #${r.optLong("height")}", (if (orphan) "" else "+") + coins(r.optLong("reward")) + " tARMX")
+                                Text(state, fontSize = 11.sp, color = if (orphan) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
-            }
-            if (f == 4) {
-                if (rewards.isEmpty()) Panel("Pool") { Text(t("Belum ada reward pool.", "No pool rewards yet.")) }
-            } else {
-                val rows = Live.txs.objects().mapNotNull {
-                    val tx = it.optJSONObject("tx") ?: return@mapNotNull null
-                    val kind = if (tx.optString("sender") == me) 2 else if (!tx.optString("sender").startsWith("armx1")) 3 else 1
-                    Triple(kind, tx, it)
-                }.filter { f == 0 || it.first == f }.sortedByDescending { it.third.optLong("timestamp") }.take(max)
-                Panel(t("Transaksi dompet", "Wallet transactions")) {
-                    if (rows.isEmpty()) Text(
-                        if (Live.txs == null) t("Mulai mining agar node aktif dan riwayat dimuat.", "Start mining so the node can load history.")
-                        else t("Belum ada transaksi. Aktivitas muncul setelah kamu kirim atau terima tARMX.", "No transactions yet. Activity appears once you send or receive tARMX.")
-                    )
-                    rows.forEachIndexed { i, (kind, tx, r) ->
-                        Stagger("tx${r.optLong("timestamp")}-$i", i) {
-                            KV(listOf("", "↓ " + t("Diterima", "Received"), "↑ " + t("Terkirim", "Sent"), "⚡ Mined")[kind],
-                                coins(tx.optLong("amount")) + " tARMX")
-                            Text(SimpleDateFormat("dd MMM HH:mm").format(Date(r.optLong("timestamp") * 1000)) + " • " + r.optString("status"), fontSize = 11.sp)
+                if (f == 4) {
+                    if (rewards.isEmpty()) Panel("Pool") { Text(t("Belum ada reward pool.", "No pool rewards yet.")) }
+                } else {
+                    val rows = Live.txs.objects().mapNotNull {
+                        val tx = it.optJSONObject("tx") ?: return@mapNotNull null
+                        val kind = if (tx.optString("sender") == me) 2 else if (!tx.optString("sender").startsWith("armx1")) 3 else 1
+                        Triple(kind, tx, it)
+                    }.filter { f == 0 || it.first == f }.sortedByDescending { it.third.optLong("timestamp") }.take(max)
+                    Panel(t("Transaksi dompet", "Wallet transactions")) {
+                        if (rows.isEmpty()) Text(
+                            if (Live.txs == null) t("Mulai mining agar node aktif dan riwayat dimuat.", "Start mining so the node can load history.")
+                            else t("Belum ada transaksi. Aktivitas muncul setelah kamu kirim atau terima tARMX.", "No transactions yet. Activity appears once you send or receive tARMX.")
+                        )
+                        rows.forEachIndexed { i, (kind, tx, r) ->
+                            Stagger("tx${r.optLong("timestamp")}-$i", i) {
+                                KV(listOf("", "↓ " + t("Diterima", "Received"), "↑ " + t("Terkirim", "Sent"), "⚡ Mined")[kind],
+                                    coins(tx.optLong("amount")) + " tARMX")
+                                Text(SimpleDateFormat("dd MMM HH:mm").format(Date(r.optLong("timestamp") * 1000)) + " • " + r.optString("status"), fontSize = 11.sp)
+                            }
                         }
                     }
                 }
