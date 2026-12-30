@@ -16,6 +16,13 @@ Android · Windows · Linux · macOS
 > [!IMPORTANT]
 > SlopArmax is a **community fork** of [armaxcoincore/armax-coin](https://github.com/armaxcoincore/armax-coin), not an official upstream release. Its apps, builds, signing keys and checksums are the responsibility of this fork's maintainer.
 
+## What's new in 0.8.1
+
+- **Landscape (Android):** the menu moves to the side and Mining uses two columns.
+- **Scrolling (Android):** fixed the page staying shifted over the header after pulling past the end.
+- **Logo:** the welcome screen (Android and desktop), lock screen and desktop sidebar now use the app coin.
+- **Upstream security updates** (up to 30 Dec 2026): wallet, send, core and node hardening, with the Android send command updated to match.
+
 ## Screenshots
 
 <table>
