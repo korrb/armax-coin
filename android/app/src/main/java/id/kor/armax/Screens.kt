@@ -330,20 +330,21 @@ private fun History(me: String, max: Int) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (rewards.isNotEmpty() && (f == 0 || f == 4)) {
                     val need = pool?.optInt("coinbase_maturity", 10) ?: 10
-                    Panel(t("Reward pool", "Pool rewards")) {
-                        rewards.take(if (full) 50 else 3).forEachIndexed { i, r ->
-                            val orphan = r.optBoolean("orphaned")
-                            val state = when {
-                                orphan -> t("Yatim, tidak dibayar", "Orphaned, not paid")
-                                r.optBoolean("mature") -> t("Matang", "Mature")
-                                else -> t("Menunggu", "Maturing") + " ${r.optLong("confirmations")}/$need"
-                            }
-                            Stagger("reward${r.optLong("height")}", i) {
-                                KV("⛏ #${r.optLong("height")}", (if (orphan) "" else "+") + coins(r.optLong("reward")) + " tARMX")
-                                Text(state, fontSize = 11.sp, color = if (orphan) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                            }
+                    val row: @Composable (org.json.JSONObject) -> Unit = { r ->
+                        val orphan = r.optBoolean("orphaned")
+                        val state = when {
+                            orphan -> t("Yatim, tidak dibayar", "Orphaned, not paid")
+                            r.optBoolean("mature") -> t("Matang", "Mature")
+                            else -> t("Menunggu", "Maturing") + " ${r.optLong("confirmations")}/$need"
                         }
+                        KV("⛏ #${r.optLong("height")}", (if (orphan) "" else "+") + coins(r.optLong("reward")) + " tARMX")
+                        Text(state, fontSize = 11.sp, color = if (orphan) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     }
+                    if (full) Panel(t("Reward pool", "Pool rewards")) {
+                        rewards.take(50).forEachIndexed { i, r ->
+                            Stagger("reward${r.optLong("height")}", i) { row(r) }
+                        }
+                    } else CardStack(t("Reward pool", "Pool rewards"), rewards.take(3), row)
                 }
                 if (f == 4) {
                     if (rewards.isEmpty()) Panel("Pool") { Text(t("Belum ada reward pool.", "No pool rewards yet.")) }
