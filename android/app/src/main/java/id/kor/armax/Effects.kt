@@ -6,6 +6,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -16,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -31,15 +34,17 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** Jalankan perubahan tema dengan lingkaran yang melebar dari titik sentuhan. */
 val LocalReveal = staticCompositionLocalOf<(() -> Unit) -> Unit> { { change -> change() } }
@@ -94,7 +99,21 @@ fun ThemeReveal(content: @Composable () -> Unit) {
 /** Tarikan melewati batas atas/bawah melar lalu memantul kembali. Pasang sebelum verticalScroll. */
 fun Modifier.elastic(): Modifier = composed {
     var offset by remember { mutableFloatStateOf(0f) }
-    val connection = remember {
+    val scope = rememberCoroutineScope()
+    var bounce by remember { mutableStateOf<Job?>(null) }
+    val limit = with(LocalDensity.current) { 72.dp.toPx() }
+
+    // satu animasi kembali saja; yang baru menggantikan yang lama
+    fun settle(velocity: Float = 0f) {
+        bounce?.cancel()
+        bounce = scope.launch {
+            animate(offset, 0f, velocity, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)) { value, _ ->
+                offset = value.coerceIn(-limit, limit)
+            }
+        }
+    }
+
+    val connection = remember(limit) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 // geser balik: habiskan dulu tarikannya sebelum menggulir isi
@@ -107,13 +126,13 @@ fun Modifier.elastic(): Modifier = composed {
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
-                offset += available.y * 0.35f
+                offset = (offset + available.y * 0.35f).coerceIn(-limit, limit)
                 return Offset(0f, available.y)
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (offset == 0f) return Velocity.Zero
-                settle(0f)
+                settle()
                 return available
             }
 
@@ -121,15 +140,25 @@ fun Modifier.elastic(): Modifier = composed {
                 if (available.y != 0f) settle(available.y * 0.25f)
                 return available
             }
-
-            private suspend fun settle(velocity: Float) {
-                animate(offset, 0f, velocity, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)) { value, _ ->
-                    offset = value
-                }
+        }
+    }
+    pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            bounce?.cancel()
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                // jari diangkat atau sentuhan dibatalkan: selalu kembali, walau tanpa fling
+                if (offset != 0f) settle()
             }
         }
     }
-    nestedScroll(connection).graphicsLayer { translationY = offset }
+        .nestedScroll(connection)
+        .clipToBounds() // isi yang melar tidak boleh menimpa header
+        .graphicsLayer { translationY = offset }
 }
 
 /** Harus ditahan sampai penuh; dilepas lebih cepat berarti batal. */
