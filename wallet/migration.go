@@ -3,6 +3,7 @@ package wallet
 import (
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/armaxcoincore/armax-coin/core"
+	"github.com/armaxcoincore/armax-coin/core/pqsig"
 )
 
 // LegacyDefaultPassphraseHex contains the hex bytes for the obsolete default desktop wallet passphrase.
@@ -79,14 +81,42 @@ func IsKeystoreUsingLegacyPassphrase(filePath string) bool {
 
 // MigrateKeystorePassphrase upgrades an existing keystore protected by oldPassphrase
 // to a new passphrase that satisfies ValidateNewKeystorePassphrase [L3-1].
+// It refuses to re-seal a keystore from another network (or while the foreign-network override
+// environment variable is active) and writes an atomic 0600 backup before replacing filePath.
 func MigrateKeystorePassphrase(filePath, oldPassphrase, newPassphrase string) (*Wallet, error) {
 	if err := ValidateNewKeystorePassphrase(newPassphrase); err != nil {
 		return nil, fmt.Errorf("cannot migrate keystore to the new passphrase: %w", err)
+	}
+	if os.Getenv(AllowForeignNetworkKeystoreEnv) == "1" {
+		return nil, fmt.Errorf("cannot migrate keystore while %s=1 is set; unset it and run migration on the keystore's own network", AllowForeignNetworkKeystoreEnv)
+	}
+
+	rawOrig, err := readBoundedFile(filePath, MaxKeystoreFileSize)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read keystore for migration: %w", err)
+	}
+	var ks KeystoreFile
+	if err := json.Unmarshal(rawOrig, &ks); err != nil {
+		return nil, fmt.Errorf("invalid keystore JSON format: %w", err)
+	}
+	ksNetID, err := keystoreNetworkID(&ks)
+	if err != nil {
+		return nil, err
+	}
+	activeNetID := core.NetworkID()
+	if ksNetID == "" || !strings.EqualFold(ksNetID, activeNetID) {
+		return nil, fmt.Errorf("cannot migrate keystore: keystore belongs to network %s; active network is %s", ksNetID, activeNetID)
 	}
 
 	w, err := DecryptAndLoadKeystore(oldPassphrase, filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unlock keystore with current passphrase: %w", err)
+	}
+
+	backupPath := fmt.Sprintf("%s.backup.%d", filePath, time.Now().UnixNano())
+	if err := writeFileAtomic0600(backupPath, rawOrig, ".wallet-migrate-backup-*.tmp"); err != nil {
+		w.Zeroize()
+		return nil, fmt.Errorf("failed to create pre-migration backup at %s: %w", backupPath, err)
 	}
 
 	if err := EncryptAndSaveKeystore(w, newPassphrase, filePath); err != nil {
@@ -165,11 +195,16 @@ func TypicalTxEffectiveSize(blockHeight int) int {
 	return 10800
 }
 
+// placeholderMLDSA65SigHex has the exact hex length of an ML-DSA-65 signature (3,309 bytes) so
+// relay-fee estimation measures exact serialized sizes without invoking private-key signing.
+var placeholderMLDSA65SigHex = strings.Repeat("0", 2*pqsig.SignatureSize)
+
 // EstimateMinMempoolFeeAtHeight calculates the required minimum fee for a standard transaction
-// signed by the provided wallet evaluated at blockHeight using canonical FeeEffectiveTxSize.
+// from w evaluated at blockHeight using canonical FeeEffectiveTxSize and a zero placeholder
+// signature without invoking w.PrivateKey.Sign, converging to a fixed point across 1 KB boundaries.
 func EstimateMinMempoolFeeAtHeight(w *Wallet, recipient string, amount, nonce int64, blockHeight int) int64 {
 	fallbackFee := core.CalculateMinMempoolFee(TypicalTxEffectiveSize(blockHeight))
-	if w == nil || w.PrivateKey == nil {
+	if w == nil || strings.TrimSpace(w.Address) == "" || strings.TrimSpace(w.PublicKey) == "" {
 		return fallbackFee
 	}
 	dummy := core.Transaction{
@@ -177,13 +212,20 @@ func EstimateMinMempoolFeeAtHeight(w *Wallet, recipient string, amount, nonce in
 		SenderPub: w.PublicKey,
 		Recipient: recipient,
 		Amount:    amount,
-		Fee:       fallbackFee,
+		Fee:       0,
 		Nonce:     nonce,
+		SigAlg:    pqsig.SigAlgMLDSA65,
+		Signature: placeholderMLDSA65SigHex,
 	}
-	if err := dummy.Sign(w.PrivateKey); err != nil {
+	fee, err := convergeMinRelayFee(func(candidateFee int64) int {
+		dummy.Fee = candidateFee
+		dummy.InvalidateCache()
+		return core.FeeEffectiveTxSize(&dummy, blockHeight)
+	})
+	if err != nil {
 		return fallbackFee
 	}
-	return core.CalculateMinMempoolFee(core.FeeEffectiveTxSize(&dummy, blockHeight))
+	return fee
 }
 
 // EstimateMinMempoolFee calculates the required minimum fee for a standard transaction
