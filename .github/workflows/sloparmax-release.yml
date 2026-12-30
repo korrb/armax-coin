@@ -58,4 +58,12 @@ jobs:
           (cd out && sha256sum * > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --latest \
             --title "SlopArmax $version" \
-            --notes "Testnet only. tARMX has no monetary value. Android: install the APK. Desktop: extract the whole zip, then run SlopArmax."
+            --notes "$(printf '%s\n' \
+              '## Changes since 0.8.0' \
+              '- **Landscape (Android):** the menu moves to the side and Mining uses two columns.' \
+              '- **Scrolling (Android):** fixed the page staying shifted over the header after pulling past the end.' \
+              '- **Logo:** the welcome screen (Android and desktop), lock screen and desktop sidebar now use the app coin.' \
+              '- **Upstream security updates** (up to 30 Dec 2026): wallet, send, core and node hardening. The Android send command was updated to match.' \
+              '' \
+              'Testnet only. tARMX has no monetary value. Android: install the APK. Desktop: extract the whole zip, then run SlopArmax.' \
+              'Keep your recovery phrase written down before updating.')"

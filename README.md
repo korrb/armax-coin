@@ -49,6 +49,8 @@ Android · Windows · Linux · macOS
 ### Wallet
 - Create or restore with a 24-word recovery phrase
 - Send and receive, with a history of transactions and pool rewards
+- Spendable balance on top (last synced value while the node is off), unpaid pool balance below
+- Hold to confirm before removing a wallet
 - On Android: QR code for receiving, custom fee and a MAX button
 
 ### Android extras
@@ -78,6 +80,8 @@ The protocol, consensus, node, miner and wallet code are **not changed**. SlopAr
 - One layout on every platform: **Home, History, Mining, Network, Logs**
 - Orange by default, with 8 accent colors
 - System, dark, light and AMOLED themes; wallpaper colors on Android 12+
+- Animated page changes, sliding menu pill, rolling numbers and a circular theme switch (respects reduced motion on desktop)
+- Landscape layout on Android: side menu and a two-column Mining page
 - Indonesian, English, Spanish and Russian
 
 ## How it works

@@ -3,6 +3,8 @@ const ACCENTS=[['#a78bfa','#6d28d9'],['#a3e635','#4d7c0f'],['#fb923c','#c2410c']
 if(location.hash.length>1){sessionStorage.t=location.hash.slice(1);history.replaceState(null,'','/')}
 let S=null,page='home',filter='all',seed='',banner=true,shown='',copiedUntil=0,touch={x:0,y:0},ripples=null;
 const seen=new Set();
+// the app logo, same coin as the Android icon
+const LOGO='<svg class="logo" viewBox="20 20 68 68" role="img" aria-label="SlopArmax" fill="none"><circle cx="54" cy="54" r="34" fill="#FEF3C7"/><circle cx="54" cy="54" r="27" stroke="#B45309" stroke-width="3"/><path d="M38 72L54 34L70 72M45 60h18" stroke="#92400E" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SPRING='cubic-bezier(.3,1.35,.5,1)';
 const ICON={home:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',history:'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l4 2',mine:'M13 2L5 14h6l-1 8 9-13h-6z',net:'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',logs:'M3 4h18v16H3zM7 9l3 3-3 3M13 15h4',settings:'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6h4V4zM6 14v6h4v-6z',send:'M12 20V5M5 12l7-7 7 7',receive:'M12 4v15M5 12l7 7 7-7',convert:'M4 8h14l-4-4M20 16H6l4 4',copy:'M9 9h11v11H9zM5 15H4V4h11v1',check:'M4 12l5 5L20 6',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',eyeOff:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16'};
@@ -128,7 +130,7 @@ function welcome(mode){
   shown='welcome';
   const body=!mode?`<div class="row">${btn('welcome',t('create'),'main','create')}${btn('welcome',t('restore'),'','restore')}</div>`:
     (mode==='restore'?input('phrase',t('phrase')):'')+input('p1',t('newPass'),'','password')+input('p2',t('again'),'','password')+`<div class="row">${btn('wallet',t(mode),'main',mode)}${btn('welcome','←')}</div>`;
-  $('#app').innerHTML=`<div class="welcome">${card('SlopArmax',`<div class="small">${t('banner')}</div>`+body)}</div>`;
+  $('#app').innerHTML=`<div class="welcome">${LOGO}${card('SlopArmax',`<div class="small">${t('banner')}</div>`+body)}</div>`;
 }
 // Digits roll only when a value differs from the last one seen; redraws and page visits do not replay it.
 function roll(){
@@ -172,7 +174,7 @@ function render(){
   const P=PAGES[page];
   const navBtn=(x,cls='')=>`<button class="${cls}${page===x?'on':''}" data-act="go" data-arg="${x}">${icon(x)}${esc(t(x))}</button>`;
   $('#app').innerHTML=(banner?`<div class="banner">${t('banner')}${btn('banner','✕')}</div>`:'')+
-    `<div class="shell"><nav><i class="pill"></i><h1>Ⓐ SlopArmax</h1>${tabs.map(x=>navBtn(x)).join('')}${navBtn('settings','end ')}</nav>
+    `<div class="shell"><nav><i class="pill"></i><h1>${LOGO}SlopArmax</h1>${tabs.map(x=>navBtn(x)).join('')}${navBtn('settings','end ')}</nav>
     <main><div id="live">${P.live?P.live():''}</div><div id="form">${P.form?P.form():''}</div></main></div>`;
   shown=page+S.live.running;
   placePill(from);effects();
