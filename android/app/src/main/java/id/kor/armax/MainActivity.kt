@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -302,6 +303,11 @@ fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
 @Composable
 fun MiningCore(orb: Modifier = Modifier) {
     Orb(orb)
+    MiningDetails()
+}
+
+@Composable
+fun MiningDetails() {
     Panel("Mining") {
         AnimatedContent(
             targetState = status(Live.status),
@@ -321,8 +327,10 @@ fun MiningCore(orb: Modifier = Modifier) {
 }
 
 @Composable
-private fun Orb(modifier: Modifier) {
+fun Orb(modifier: Modifier) {
     val ctx = LocalContext.current
+    // layar pendek (landscape): orb ikut mengecil
+    val diameter = minOf(230, LocalConfiguration.current.screenHeightDp * 55 / 100).dp
     val spin = rememberInfiniteTransition(label = "orb")
     // makin tinggi hashrate, makin cepat; bertingkat supaya animasi tidak terus diulang
     val rate = Live.history.lastOrNull() ?: 0f
@@ -356,7 +364,7 @@ private fun Orb(modifier: Modifier) {
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            modifier.size(230.dp).clip(CircleShape).clickable {
+            modifier.size(diameter).clip(CircleShape).clickable {
                 if (running) MinerService.stop(ctx) else MinerService.start(ctx)
             },
             contentAlignment = Alignment.Center,

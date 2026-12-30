@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,8 @@ fun Root() {
         Triple("mine", "Mining", Icons.Default.Bolt), Triple("net", t("Jaringan", "Network"), Icons.Default.Dns),
         Triple("logs", "Logs", Icons.Default.Terminal),
     )
+    // landscape: menu pindah ke samping supaya tinggi layar dipakai untuk isi
+    val wide = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         AnimatedVisibility(banner, exit = shrinkVertically() + fadeOut()) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).clickable { banner = false }.padding(10.dp)) {
@@ -65,7 +68,9 @@ fun Root() {
             IconButton({ page = "settings" }, Modifier.bouncy()) { Icon(Icons.Default.Settings, null) }
         }
         PoolSync(me)
-        SharedTransitionLayout(Modifier.weight(1f)) {
+        Row(Modifier.weight(1f)) {
+        if (wide) PillBar(tabs, page, vertical = true) { morph = false; page = it }
+        SharedTransitionLayout(Modifier.weight(1f).fillMaxHeight()) {
             val transition = this
             AnimatedContent(
                 targetState = page,
@@ -80,7 +85,19 @@ fun Root() {
                 label = "page",
             ) { p ->
                 CompositionLocalProvider(LocalShared provides (transition to this@AnimatedContent)) {
-                    Column(Modifier.fillMaxSize().elastic().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (p == "mine" && wide) Row(Modifier.fillMaxSize()) {
+                        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                            Orb(if (morph) Modifier.shared("act-mine") else Modifier)
+                        }
+                        Column(Modifier.weight(1f).fillMaxHeight().elastic().verticalScroll(rememberScrollState()).padding(end = 16.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            MiningDetails()
+                            PoolSettings()
+                        }
+                    } else Column(
+                        Modifier.fillMaxSize().elastic().verticalScroll(rememberScrollState()).padding(16.dp)
+                            .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 640.dp).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                         @Composable
                         fun Morph(content: @Composable ColumnScope.() -> Unit) =
                             Column(if (morph) Modifier.fillMaxWidth().shared("act-$p") else Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
@@ -102,33 +119,39 @@ fun Root() {
                 }
             }
         }
-        PillBar(tabs, page) { morph = false; page = it }
+        }
+        if (!wide) PillBar(tabs, page) { morph = false; page = it }
     }
 }
 
-/** Bar bawah berbentuk pil; penanda bergeser ke tab yang dipilih. */
+/** Menu berbentuk pil (bawah, atau samping saat landscape); penanda bergeser ke tab yang dipilih. */
 @Composable
-private fun PillBar(tabs: List<Triple<String, String, ImageVector>>, page: String, go: (String) -> Unit) {
+private fun PillBar(tabs: List<Triple<String, String, ImageVector>>, page: String, vertical: Boolean = false, go: (String) -> Unit) {
     val c = MaterialTheme.colorScheme
     val selected = tabs.indexOfFirst { it.first == page }
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(64.dp)
-            .clip(CircleShape).background(c.surfaceVariant).padding(6.dp),
-    ) {
-        val width = maxWidth / tabs.size
-        val x by animateDpAsState(width * selected.coerceAtLeast(0), spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "pill")
-        if (selected >= 0) Box(Modifier.offset(x = x).width(width).fillMaxHeight().clip(CircleShape).background(c.primary))
-        Row(Modifier.fillMaxSize()) {
-            tabs.forEachIndexed { i, (id, label, icon) ->
-                val tint by animateColorAsState(if (i == selected) c.onPrimary else c.onSurfaceVariant, label = "tab")
-                Column(
-                    Modifier.width(width).fillMaxHeight().clip(CircleShape).clickable { go(id) }.bouncy(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(icon, null, tint = tint)
-                    Text(label, maxLines = 1, fontSize = 10.sp, color = tint)
-                }
+    val shape = if (vertical) Modifier.fillMaxHeight().padding(start = 12.dp, top = 8.dp, bottom = 8.dp).width(76.dp)
+    else Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(64.dp)
+    BoxWithConstraints(shape.clip(RoundedCornerShape(32.dp)).background(c.surfaceVariant).padding(6.dp)) {
+        val width = if (vertical) maxWidth else maxWidth / tabs.size
+        val height = if (vertical) maxHeight / tabs.size else maxHeight
+        val at by animateDpAsState(
+            (if (vertical) height else width) * selected.coerceAtLeast(0),
+            spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "pill",
+        )
+        if (selected >= 0) Box(
+            Modifier.offset(x = if (vertical) 0.dp else at, y = if (vertical) at else 0.dp)
+                .size(width, height).clip(CircleShape).background(c.primary),
+        )
+        tabs.forEachIndexed { i, (id, label, icon) ->
+            val tint by animateColorAsState(if (i == selected) c.onPrimary else c.onSurfaceVariant, label = "tab")
+            Column(
+                Modifier.offset(x = if (vertical) 0.dp else width * i, y = if (vertical) height * i else 0.dp)
+                    .size(width, height).clip(CircleShape).clickable { go(id) }.bouncy(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(icon, null, tint = tint)
+                Text(label, maxLines = 1, fontSize = 10.sp, color = tint)
             }
         }
     }
