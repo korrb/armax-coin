@@ -192,17 +192,17 @@ private fun LockScreen(unlock: () -> Unit) {
 
 @Composable
 private fun Mark(sizeDp: Int) {
-    val a = Accents[Look.accent]
     val pop = remember { Animatable(0.3f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessLow)) }
     Box(
         Modifier.size(sizeDp.dp).graphicsLayer {
             scaleX = pop.value
             scaleY = pop.value
-        }.background(Brush.linearGradient(listOf(a.first, a.second)), RoundedCornerShape((sizeDp / 3).dp)),
+        },
         contentAlignment = Alignment.Center,
     ) {
-        Text("A", color = Color.White, fontSize = (sizeDp / 2).sp, fontWeight = FontWeight.Black)
+        // koin di ic_fg hanya 57% dari kanvas ikon, jadi gambarnya diperbesar
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_fg), "SlopArmax", Modifier.requiredSize((sizeDp * 1.76f).dp))
     }
 }
 
