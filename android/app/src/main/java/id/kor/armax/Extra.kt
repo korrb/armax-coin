@@ -139,7 +139,7 @@ private fun send(c: Context, words: String, to: String, amount: String, fee: Str
         file.delete()
         run("armwallet", listOf("-network", "testnet", "-restore-interactive", "-file", file.absolutePath), words + "\n")
         true to run("armsend", listOf("-network", "testnet", "-wallet", file.absolutePath, "-to", to, "-amount", amount,
-            "-daemon", Live.rpc, "-datadir", Bin.dataDir(c).absolutePath) + (if (fee.isEmpty()) emptyList() else listOf("-fee", fee)), null).takeLast(600)
+            "-daemon", Live.rpc, "-datadir", Bin.dataDir(c).absolutePath, "-yes") + (if (fee.isEmpty()) emptyList() else listOf("-fee", fee)), null).takeLast(600)
     } catch (e: Exception) {
         false to (e.message ?: "Error")
     } finally {
