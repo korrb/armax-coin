@@ -16,6 +16,13 @@ Android · Windows · Linux · macOS
 > [!IMPORTANT]
 > SlopArmax is a **community fork** of [armaxcoincore/armax-coin](https://github.com/armaxcoincore/armax-coin), not an official upstream release. Its apps, builds, signing keys and checksums are the responsibility of this fork's maintainer.
 
+## What's new in 0.9.0
+
+- **Calmer design (Android and desktop):** the balance card is a plain surface with the accent on the balance, only Mining stands out among the shortcuts, emoji-style symbols are now line icons, and a dot next to the name shows when mining is on.
+- **Pool rewards on Home (Android):** shown as a card stack, tap to open.
+- **No gray touch highlight (Android).**
+- **Upstream updates** (up to 2 Jan 2027): mining core, stratum and target validation hardening.
+
 ## What's new in 0.8.1
 
 - **Landscape (Android):** the menu moves to the side and Mining uses two columns.

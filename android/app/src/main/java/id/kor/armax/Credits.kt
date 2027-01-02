@@ -67,7 +67,7 @@ private fun Person(login: String, role: String) {
         image?.let { Image(it, null, size) } ?: Box(size)
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(name, fontWeight = FontWeight.Bold)
+            Text(name, fontWeight = FontWeight.SemiBold)
             Text(role, style = MaterialTheme.typography.bodySmall)
         }
     }

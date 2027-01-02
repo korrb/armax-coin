@@ -3,6 +3,9 @@ package id.kor.armax
 val Languages = listOf("system", "en", "es", "ru", "id")
 
 private val words = mapOf(
+    "Running" to Pair("En marcha", "Работает"),
+    "Start" to Pair("Iniciar", "Старт"),
+    "Last synced balance" to Pair("Último saldo sincronizado", "Последний синхронизированный баланс"),
     "Mining only (no wallet)" to Pair("Solo minar (sin cartera)", "Только майнинг (без кошелька)"),
     "Payout address" to Pair("Dirección de pago", "Адрес для выплат"),
     "Invalid address" to Pair("Dirección no válida", "Неверный адрес"),
@@ -143,7 +146,7 @@ private val words = mapOf(
     "Orphaned, not paid" to Pair("Huérfano, no se paga", "Осиротевший, не оплачивается"),
     "Mature" to Pair("Maduro", "Созрел"),
     "Maturing" to Pair("Madurando", "Созревает"),
-    "No pool rewards yet." to Pair("Aún no hay recompensas del pool.", "Наград пула пока нет."),
+    "No pool rewards yet" to Pair("Aún no hay recompensas del pool.", "Наград пула пока нет."),
     "Wallet transactions" to Pair("Transacciones de la cartera", "Транзакции кошелька"),
     "Start mining so the node can load history." to Pair("Empieza a minar para cargar el historial.", "Начните майнинг, чтобы загрузить историю.")
 )

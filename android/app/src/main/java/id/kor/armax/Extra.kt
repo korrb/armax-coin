@@ -44,7 +44,7 @@ fun Logs() {
         }) { CopyIcon(copied, null); Text(" " + t("Salin log", "Copy logs")) }
         Text(
             Live.log.joinToString("\n").ifEmpty { t("Belum ada log", "No logs yet") },
-            fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 14.sp,
+            fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 14.sp,
         )
     }
 }

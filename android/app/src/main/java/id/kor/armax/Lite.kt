@@ -61,7 +61,7 @@ fun Lite() {
         Modifier.fillMaxSize().systemBarsPadding().elastic().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("SlopArmax Lite", fontWeight = FontWeight.Black, fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+        Text("SlopArmax Lite", fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
         Text(t("TESTNET — koin tidak bernilai uang", "TESTNET — NO MONETARY VALUE"), fontSize = 12.sp)
         Panel(t("Protokol mining", "Mining protocol")) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

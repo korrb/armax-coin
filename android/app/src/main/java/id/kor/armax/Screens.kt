@@ -2,6 +2,9 @@
 
 package id.kor.armax
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -56,14 +59,16 @@ fun Root() {
     val wide = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         AnimatedVisibility(banner, exit = shrinkVertically() + fadeOut()) {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).clickable { banner = false }.padding(10.dp)) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).clickable { banner = false }.padding(12.dp)) {
             Text(t("TESTNET — koin tidak bernilai uang", "TESTNET — NO MONETARY VALUE"), Modifier.weight(1f), fontSize = 12.sp, color = MaterialTheme.colorScheme.onTertiaryContainer)
-            Text("✕", color = MaterialTheme.colorScheme.onTertiaryContainer)
+            Icon(Icons.Default.Close, t("Tutup", "Close"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
             }
         }
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_fg), null, Modifier.size(36.dp))
-            Text("SlopArmax", Modifier.weight(1f), fontWeight = FontWeight.Black, fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
+            Text("SlopArmax", fontWeight = FontWeight.SemiBold, fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
+            if (Live.running) Box(Modifier.padding(start = 8.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            Spacer(Modifier.weight(1f))
             if (page != "home") IconButton({ page = "home" }) { Icon(Icons.Default.ArrowBack, null) }
             IconButton({ page = "settings" }, Modifier.bouncy()) { Icon(Icons.Default.Settings, null) }
         }
@@ -151,14 +156,15 @@ private fun PillBar(tabs: List<Triple<String, String, ImageVector>>, page: Strin
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(icon, null, tint = tint)
-                Text(label, maxLines = 1, fontSize = 10.sp, color = tint)
+                Text(label, maxLines = 1, fontSize = 12.sp, color = tint)
             }
         }
     }
 }
 
 @Composable
-fun KV(k: String, v: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+fun KV(k: String, v: String, icon: ImageVector? = null) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (icon != null) Icon(icon, null, Modifier.size(16.dp).align(Alignment.CenterVertically), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(k, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(v, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
 }
@@ -198,55 +204,62 @@ private fun HomePage(me: String, go: (String) -> Unit) {
     val cached = prefs(ctx).getString("lastBalance", null)
     val spendable = if (Live.synced) Live.balance ?: cached else cached
     Stagger("home", 0) {
-        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(c.primaryContainer, c.tertiaryContainer)), RoundedCornerShape(32.dp)).padding(24.dp)) {
+        Column(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(24.dp)).padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t("Saldo tersedia", "Spendable balance"), Modifier.weight(1f), color = c.onPrimaryContainer)
+                Text(t("Saldo tersedia", "Spendable balance"), Modifier.weight(1f), color = c.onSurfaceVariant)
                 IconButton({ hide = !hide; prefs(ctx).edit().putBoolean("hideBalance", hide).apply() }) {
-                    Icon(if (hide) Icons.Default.VisibilityOff else Icons.Default.Visibility, null, tint = c.onPrimaryContainer)
+                    Icon(if (hide) Icons.Default.VisibilityOff else Icons.Default.Visibility, null, tint = c.onSurface)
                 }
             }
             val shown = spendable?.toBigDecimalOrNull()?.setScale(8, java.math.RoundingMode.DOWN)?.toPlainString()
-            BigBalance(if (hide) "••••••••" else shown ?: "—", c.onPrimaryContainer)
-            Text("tARMX", color = c.onPrimaryContainer)
+            BigBalance(if (hide) "••••••••" else shown ?: "—", c.primary)
+            Text("tARMX", color = c.onSurfaceVariant)
             if (!Live.synced) Text(
-                if (cached != null) t("Saldo terakhir saat tersinkron.", "Last synced balance.")
+                if (cached != null) t("Saldo terakhir saat tersinkron", "Last synced balance")
                 else t("Mulai mining agar node aktif dan saldo diperbarui.", "Start mining to run the node and update balance."),
-                fontSize = 12.sp, color = c.onPrimaryContainer,
+                fontSize = 12.sp, color = c.onSurfaceVariant,
             )
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             var full by remember { mutableStateOf(false) }
             val (copied, markCopied) = rememberCopied()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (full) me else me.take(8) + "••••••" + me.takeLast(4),
-                    Modifier.weight(1f).clickable { full = !full }, fontSize = 13.sp, color = c.onPrimaryContainer)
+                    Modifier.weight(1f).clickable { full = !full }, fontSize = 14.sp, color = c.onSurface)
                 IconButton({ ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("address", me)); markCopied() }, Modifier.bouncy()) {
-                    CopyIcon(copied, t("Salin alamat", "Copy address"), c.onPrimaryContainer)
+                    CopyIcon(copied, t("Salin alamat", "Copy address"), c.onSurface)
                 }
             }
             Text(if (full) t("Ketuk alamat untuk menyembunyikan", "Tap address to hide") else t("Ketuk alamat untuk melihat penuh", "Tap address to show in full"),
-                fontSize = 11.sp, color = c.onPrimaryContainer)
+                fontSize = 12.sp, color = c.onSurfaceVariant)
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             if (isPool) {
-                Text(t("Saldo pool (belum dibayar)", "Pool balance (unpaid)"), fontSize = 12.sp, color = c.onPrimaryContainer)
-                Rolling("unpaid", if (hide) "••••" else pool?.let { coins(it.optLong("pending_balance")) } ?: "—", MidNumberStyle.copy(fontSize = 22.sp), c.onPrimaryContainer)
+                Text(t("Saldo pool (belum dibayar)", "Pool balance (unpaid)"), fontSize = 12.sp, color = c.onSurfaceVariant)
+                Rolling("unpaid", if (hide) "••••" else pool?.let { coins(it.optLong("pending_balance")) } ?: "—", MidNumberStyle.copy(fontSize = 22.sp), c.onSurface)
             }
-            Text("${t("Belum matang", "Immature")}: ${if (hide) "••••" else if (isPool) pool?.let { coins(it.optLong("immature_balance")) } ?: "—" else Live.immature ?: "—"}", fontSize = 12.sp, color = c.onPrimaryContainer)
+            RollingKV(t("Belum matang", "Immature"), if (hide) "••••" else if (isPool) pool?.let { coins(it.optLong("immature_balance")) } ?: "—" else Live.immature ?: "—")
             if (isPool) {
                 pool?.let {
-                    Text("${t("Sudah dibayar", "Paid out")}: ${if (hide) "••••" else coins(it.optLong("total_paid"))}", fontSize = 12.sp, color = c.onPrimaryContainer)
-                    Text("Pool 10m: %.2f MH/s · Share: %d".format(it.optDouble("hashrate_10m", 0.0) / 1_000_000.0, it.optLong("valid_shares")), fontSize = 12.sp, color = c.onPrimaryContainer)
+                    RollingKV(t("Sudah dibayar", "Paid out"), if (hide) "••••" else coins(it.optLong("total_paid")))
+                    RollingKV("Pool 10m", hs(it.optDouble("hashrate_10m", 0.0)))
+                    RollingKV("Share", it.optLong("valid_shares").toString())
                 }
-                if (poolError) Text(t("Data pool gagal diambil, dicoba lagi.", "Could not load pool data, retrying."), fontSize = 12.sp, color = c.onPrimaryContainer)
+                if (poolError) Text(t("Data pool gagal diambil, dicoba lagi.", "Could not load pool data, retrying."), fontSize = 12.sp, color = c.onSurfaceVariant)
             }
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         listOf<Triple<String, String, ImageVector>>(
             Triple("send", t("Kirim", "Send"), Icons.Default.ArrowUpward), Triple("receive", t("Terima", "Receive"), Icons.Default.ArrowDownward),
-            Triple("convert", t("Tukar", "Convert"), Icons.Default.SwapHoriz), Triple("mine", "Mine", Icons.Default.Bolt),
+            Triple("convert", t("Tukar", "Convert"), Icons.Default.SwapHoriz), Triple("mine", "Mining", Icons.Default.Bolt),
         ).forEach { (id, label, icon) ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FilledTonalIconButton({ go(id) }, Modifier.shared("act-$id").size(64.dp).bouncy()) { Icon(icon, label) }
+                FilledTonalIconButton(
+                    { go(id) }, Modifier.shared("act-$id").size(64.dp).bouncy(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = if (id == "mine") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (id == "mine") MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    ),
+                ) { Icon(icon, label) }
                 Text(label, fontSize = 12.sp)
             }
         }
@@ -281,7 +294,7 @@ fun PoolSync(me: String) {
 
 private fun org.json.JSONArray?.objects() = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
-private fun hs(v: Double) = if (v >= 1_000_000) "%.2f MH/s".format(v / 1_000_000) else "%.1f kH/s".format(v / 1_000)
+private fun hs(v: Double) = if (v >= 1_000_000) "%.2f MH/s".format(java.util.Locale.US, v / 1_000_000) else "%.1f kH/s".format(java.util.Locale.US, v / 1_000)
 
 @Composable
 private fun History(me: String, max: Int) {
@@ -296,14 +309,14 @@ private fun History(me: String, max: Int) {
                 RollingKV(t("Belum dibayar", "Unpaid"), coins(pool.optLong("pending_balance")) + " tARMX")
                 RollingKV(t("Sudah dibayar", "Paid out"), coins(pool.optLong("total_paid")) + " tARMX")
                 RollingKV(t("Perkiraan blok berikutnya", "Estimated next block"), coins(pool.optLong("estimated_reward")) + " tARMX")
-                RollingKV(t("Porsi ronde ini", "Round share"), "%.2f%%".format(pool.optDouble("round_share_pct", 0.0)))
+                RollingKV(t("Porsi ronde ini", "Round share"), "%.2f%%".format(java.util.Locale.US, pool.optDouble("round_share_pct", 0.0)))
                 HorizontalDivider()
                 RollingKV("Hashrate 10m", hs(pool.optDouble("hashrate_10m", 0.0)))
                 RollingKV("Hashrate 1h", hs(pool.optDouble("hashrate_1h", 0.0)))
                 RollingKV("Hashrate 24h", hs(pool.optDouble("hashrate_24h", 0.0)))
                 RollingKV(t("Share diterima / ditolak", "Shares accepted / rejected"), "${pool.optLong("valid_shares")} / ${pool.optLong("invalid_shares")}")
                 RollingKV(t("Worker aktif", "Active workers"), "${pool.optInt("active_workers")}")
-                Text(t("Diperbarui", "Updated") + " " + SimpleDateFormat("HH:mm:ss").format(Date(Live.poolAt)), fontSize = 11.sp)
+                Text(t("Diperbarui", "Updated") + " " + SimpleDateFormat("HH:mm:ss").format(Date(Live.poolAt)), fontSize = 12.sp)
             }
         }
     }
@@ -337,8 +350,8 @@ private fun History(me: String, max: Int) {
                             r.optBoolean("mature") -> t("Matang", "Mature")
                             else -> t("Menunggu", "Maturing") + " ${r.optLong("confirmations")}/$need"
                         }
-                        KV("⛏ #${r.optLong("height")}", (if (orphan) "" else "+") + coins(r.optLong("reward")) + " tARMX")
-                        Text(state, fontSize = 11.sp, color = if (orphan) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        KV("#${r.optLong("height")}", (if (orphan) "" else "+") + coins(r.optLong("reward")) + " tARMX", Icons.Default.Bolt)
+                        Text(state, fontSize = 12.sp, color = if (orphan) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     }
                     if (full) Panel(t("Reward pool", "Pool rewards")) {
                         rewards.take(50).forEachIndexed { i, r ->
@@ -347,7 +360,7 @@ private fun History(me: String, max: Int) {
                     } else CardStack(t("Reward pool", "Pool rewards"), rewards.take(3), row)
                 }
                 if (f == 4) {
-                    if (rewards.isEmpty()) Panel("Pool") { Text(t("Belum ada reward pool.", "No pool rewards yet.")) }
+                    if (rewards.isEmpty()) Panel("Pool") { Text(t("Belum ada reward pool", "No pool rewards yet")) }
                 } else {
                     val rows = Live.txs.objects().mapNotNull {
                         val tx = it.optJSONObject("tx") ?: return@mapNotNull null
@@ -361,9 +374,10 @@ private fun History(me: String, max: Int) {
                         )
                         rows.forEachIndexed { i, (kind, tx, r) ->
                             Stagger("tx${r.optLong("timestamp")}-$i", i) {
-                                KV(listOf("", "↓ " + t("Diterima", "Received"), "↑ " + t("Terkirim", "Sent"), "⚡ Mined")[kind],
-                                    coins(tx.optLong("amount")) + " tARMX")
-                                Text(SimpleDateFormat("dd MMM HH:mm").format(Date(r.optLong("timestamp") * 1000)) + " • " + r.optString("status"), fontSize = 11.sp)
+                                KV(listOf("", t("Diterima", "Received"), t("Terkirim", "Sent"), "Mined")[kind],
+                                    coins(tx.optLong("amount")) + " tARMX",
+                                    listOf(null, Icons.Default.ArrowDownward, Icons.Default.ArrowUpward, Icons.Default.Bolt)[kind])
+                                Text(SimpleDateFormat("dd MMM HH:mm").format(Date(r.optLong("timestamp") * 1000)) + " • " + r.optString("status"), fontSize = 12.sp)
                             }
                         }
                     }
@@ -458,7 +472,7 @@ private fun PoolSettings() {
 @Composable
 private fun Convert() {
     Panel(t("Tukar tARMX → ARMX", "Convert tARMX → ARMX")) {
-        Text("🚧 " + t("Fitur dalam pengembangan", "Feature under development"), fontWeight = FontWeight.Bold)
+        Text(t("Fitur dalam pengembangan", "Feature under development"), fontWeight = FontWeight.SemiBold)
         Text(t("tARMX adalah koin uji tanpa nilai uang. Proses konversi resmi akan diumumkan setelah Mainnet diluncurkan.", "tARMX are test coins without monetary value. An official conversion process will be announced after Mainnet launches."))
         KV("Protocol", "Testnet Burn & Claim")
         KV("Security", "ML-DSA-65")
@@ -476,7 +490,7 @@ private fun BigBalance(v: String, color: Color) {
             androidx.compose.ui.text.TextStyle(
                 fontSize = if (size.value > 48f) 48.sp else size,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
             ),
             color,
         )

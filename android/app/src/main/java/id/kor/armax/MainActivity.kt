@@ -1,5 +1,8 @@
 package id.kor.armax
 
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.Icons
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -185,7 +188,7 @@ private fun LockScreen(unlock: () -> Unit) {
     ) {
         Mark(88)
         Spacer(Modifier.height(24.dp))
-        Text(t("Terkunci", "Locked"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(t("Terkunci", "Locked"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(24.dp))
         Button(onClick = { auth(unlock) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(t("Buka", "Unlock")) }
     }
@@ -237,7 +240,7 @@ fun Onboarding(done: () -> Unit) {
     ) {
         Spacer(Modifier.height(48.dp))
         Mark(96)
-        Text("SlopArmax", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
+        Text("SlopArmax", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
         Text(
             t("Node dan miner testnet di HP kamu. Koin tARMX tidak punya nilai uang.", "Testnet node and miner on your phone. tARMX has no monetary value."),
             textAlign = TextAlign.Center,
@@ -284,7 +287,7 @@ fun Panel(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (title != null) {
                 Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -318,7 +321,7 @@ fun MiningDetails() {
         Sparkline(Live.history, MaterialTheme.colorScheme.primary, Modifier.fillMaxWidth().height(56.dp))
         TempBar(Live.temp)
         Row(Modifier.fillMaxWidth()) {
-            Stat(t("Suhu", "Temp"), Live.temp?.let { "%.1f °C".format(it) } ?: "-", Modifier.weight(1f))
+            Stat(t("Suhu", "Temp"), Live.temp?.let { "%.1f °C".format(java.util.Locale.US, it) } ?: "-", Modifier.weight(1f))
             Stat("Thread", Live.threads.toString(), Modifier.weight(1f))
             if (prefs(LocalContext.current).getBoolean("pool", true)) Stat("Share", Live.shares.toString(), Modifier.weight(1f))
             else Stat(t("Blok", "Blocks"), Live.blocks.toString(), Modifier.weight(1f))
@@ -389,7 +392,7 @@ fun Orb(modifier: Modifier) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val parts = Live.hashrate.split(" ")
                 if (running) Rolling("orb", parts[0], BigNumberStyle.copy(fontSize = 44.sp), accent)
-                else Text("▶", style = BigNumberStyle.copy(fontSize = 44.sp), color = accent)
+                else Icon(Icons.Default.PlayArrow, t("Mulai", "Start"), Modifier.size(56.dp), tint = accent)
                 if (running && parts.size > 1) Text(parts[1], color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     if (running) t("Ketuk untuk berhenti", "Tap to stop") else t("Ketuk untuk mulai", "Tap to start"),
@@ -401,7 +404,7 @@ fun Orb(modifier: Modifier) {
         if (running) {
             val s = ((now - Live.startedAt) / 1000).coerceAtLeast(0)
             Text(
-                "Berjalan %02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60),
+                t("Berjalan", "Running") + " %02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -675,7 +678,7 @@ fun Settings() {
                         Modifier.size(44.dp).bouncy(!wallpaper && Look.accent == i).clip(CircleShape).background(Accents[i].first).clickable { reveal { Look.setAccent(ctx, i) } },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (!wallpaper && Look.accent == i) Text("✓", color = Color.Black, fontWeight = FontWeight.Black)
+                        if (!wallpaper && Look.accent == i) Icon(Icons.Default.Check, null, tint = Color.Black)
                     }
                 }
             }

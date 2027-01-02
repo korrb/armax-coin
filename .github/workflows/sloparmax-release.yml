@@ -59,11 +59,11 @@ jobs:
           gh release create "$GITHUB_REF_NAME" out/* -R "$GITHUB_REPOSITORY" --latest \
             --title "SlopArmax $version" \
             --notes "$(printf '%s\n' \
-              '## Changes since 0.8.0' \
-              '- **Landscape (Android):** the menu moves to the side and Mining uses two columns.' \
-              '- **Scrolling (Android):** fixed the page staying shifted over the header after pulling past the end.' \
-              '- **Logo:** the welcome screen (Android and desktop), lock screen and desktop sidebar now use the app coin.' \
-              '- **Upstream security updates** (up to 30 Dec 2026): wallet, send, core and node hardening. The Android send command was updated to match.' \
+              '## Changes since 0.8.1' \
+              '- **Calmer design (Android and desktop):** the balance card is a plain surface with the accent on the balance, only Mining stands out among the shortcuts, emoji-style symbols are now line icons, and a dot next to the name shows when mining is on.' \
+              '- **Pool rewards on Home (Android):** shown as a card stack, tap to open.' \
+              '- **No gray touch highlight (Android).**' \
+              '- **Upstream updates** (up to 2 Jan 2027): mining core, stratum and target validation hardening.' \
               '' \
               'Testnet only. tARMX has no monetary value. Android: install the APK. Desktop: extract the whole zip, then run SlopArmax.' \
               'Keep your recovery phrase written down before updating.')"
