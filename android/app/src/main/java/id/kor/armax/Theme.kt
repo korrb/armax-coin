@@ -1,5 +1,8 @@
 package id.kor.armax
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
 import android.app.Activity
 import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -85,6 +88,7 @@ object Look {
 val BigNumberStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 30.sp)
 val MidNumberStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArmaxTheme(content: @Composable () -> Unit) {
     val dark = when (if (Look.lite) 1 else Look.theme) {
@@ -149,5 +153,8 @@ fun ArmaxTheme(content: @Composable () -> Unit) {
         bars.isAppearanceLightNavigationBars = !dark
     }
     val r = { n: Int -> androidx.compose.foundation.shape.RoundedCornerShape(n.dp) }
-    MaterialTheme(colorScheme = colors, shapes = androidx.compose.material3.Shapes(r(8), r(12), r(20), r(28), r(36)), content = content)
+    MaterialTheme(colorScheme = colors, shapes = androidx.compose.material3.Shapes(r(8), r(12), r(20), r(28), r(36))) {
+        // tanpa ripple/sorot abu-abu saat bagian yang bisa ditekan disentuh
+        CompositionLocalProvider(LocalRippleConfiguration provides null, content = content)
+    }
 }
