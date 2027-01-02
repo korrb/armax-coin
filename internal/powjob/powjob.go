@@ -8,6 +8,7 @@
 package powjob
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -71,6 +72,40 @@ func ParseAlgo(name string) (mode Mode, ok bool) {
 	return SHA256d, false
 }
 
+// ValidateHeaderPrefix verifies that prefix matches the canonical pre-nonce layout
+// "Index:Timestamp:PrevHash:MerkleRoot:Miner:" (5 colons, ending with ':').
+func ValidateHeaderPrefix(prefix []byte) error {
+	if len(prefix) == 0 || prefix[len(prefix)-1] != ':' || bytes.Count(prefix, []byte{':'}) != 5 {
+		return errors.New("powjob: invalid header prefix delimiters")
+	}
+	return nil
+}
+
+// ValidateHeaderSuffix verifies that suffix matches the canonical post-nonce layout
+// ":Target" (1 colon, starting with ':').
+func ValidateHeaderSuffix(suffix []byte) error {
+	if len(suffix) == 0 || suffix[0] != ':' || bytes.Count(suffix, []byte{':'}) != 1 {
+		return errors.New("powjob: invalid header suffix delimiters")
+	}
+	return nil
+}
+
+// HeaderPrefixChecked builds the canonical header prefix and rejects ':' in any string field.
+func HeaderPrefixChecked(index int, timestamp int64, prevHash, merkleRoot, miner string) ([]byte, error) {
+	if strings.ContainsRune(prevHash, ':') || strings.ContainsRune(merkleRoot, ':') || strings.ContainsRune(miner, ':') {
+		return nil, errors.New("powjob: header prefix field contains ':' delimiter")
+	}
+	return HeaderPrefix(index, timestamp, prevHash, merkleRoot, miner), nil
+}
+
+// HeaderSuffixChecked builds the canonical header suffix and rejects ':' in targetHex.
+func HeaderSuffixChecked(targetHex string) ([]byte, error) {
+	if strings.ContainsRune(targetHex, ':') {
+		return nil, errors.New("powjob: header suffix target contains ':' delimiter")
+	}
+	return HeaderSuffix(targetHex), nil
+}
+
 // HeaderPrefix returns the canonical header bytes before the nonce:
 // "Index:Timestamp:PrevHash:MerkleRoot:Miner:".
 func HeaderPrefix(index int, timestamp int64, prevHash, merkleRoot, miner string) []byte {
@@ -115,11 +150,17 @@ type Hasher struct {
 	prefix    []byte
 	suffix    []byte
 	buf       []byte
-	v2        armaxhash.V2JobHasher
+	v2        *armaxhash.V2JobHasher
 }
 
 // NewHasher prepares a hasher for the header around the nonce. prefix and suffix are copied.
 func NewHasher(networkID string, mode Mode, prefix, suffix []byte) (*Hasher, error) {
+	if err := ValidateHeaderPrefix(prefix); err != nil {
+		return nil, err
+	}
+	if err := ValidateHeaderSuffix(suffix); err != nil {
+		return nil, err
+	}
 	h := &Hasher{
 		mode:      mode,
 		networkID: networkID,
@@ -139,7 +180,12 @@ func NewHasher(networkID string, mode Mode, prefix, suffix []byte) (*Hasher, err
 }
 
 // Mode returns the hash function this hasher uses.
-func (h *Hasher) Mode() Mode { return h.mode }
+func (h *Hasher) Mode() Mode {
+	if h == nil {
+		return SHA256d
+	}
+	return h.mode
+}
 
 // UpdatePrefix replaces the header bytes before the nonce, as when a worker refreshes its
 // timestamp. prefix is copied.
@@ -147,16 +193,30 @@ func (h *Hasher) UpdatePrefix(prefix []byte) error {
 	if h == nil {
 		return errors.New("powjob: nil hasher")
 	}
-	h.prefix = append(h.prefix[:0], prefix...)
-	if h.mode == ArmaxHashV2 {
-		return h.v2.UpdatePrefix(h.prefix)
+	if err := ValidateHeaderPrefix(prefix); err != nil {
+		return err
 	}
+	if h.mode == ArmaxHashV2 {
+		if h.v2 == nil {
+			return errors.New("powjob: uninitialized v2 hasher")
+		}
+		if err := h.v2.UpdatePrefix(prefix); err != nil {
+			return err
+		}
+	}
+	h.prefix = append(h.prefix[:0], prefix...)
 	return nil
 }
 
 // HashNonce returns the proof-of-work digest of the job header with nonce.
 func (h *Hasher) HashNonce(nonce int64) ([32]byte, error) {
+	if h == nil {
+		return [32]byte{}, errors.New("powjob: nil hasher")
+	}
 	if h.mode == ArmaxHashV2 {
+		if h.v2 == nil {
+			return [32]byte{}, errors.New("powjob: uninitialized v2 hasher")
+		}
 		return h.v2.HashNonce(nonce), nil
 	}
 	h.buf = AppendHeader(h.buf, h.prefix, nonce, h.suffix)
